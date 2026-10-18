@@ -11,7 +11,7 @@ import { MessageItem, ScrollToLatest } from './MessageItem';
  * transcript it precedes is just a slower transcript.
  */
 const EmptyState: React.FC = () => {
-  const { t, setDraft } = useWorkspace();
+  const { t, setComposerSeed } = useWorkspace();
   const suggestions = [t.suggestionSupport, t.suggestionSales, t.suggestionKnowledge, t.suggestionData];
 
   return (
@@ -29,7 +29,7 @@ const EmptyState: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setDraft(suggestion);
+                setComposerSeed(suggestion);
                 document.querySelector<HTMLTextAreaElement>('[data-testid=composer-input]')?.focus();
               }}
               data-testid="suggestion"
@@ -68,8 +68,11 @@ export const Thread: React.FC = () => (
           </ThreadPrimitive.Empty>
 
           {/* One component for both senders: Assistant UI already knows the role, and the renderer
-              branches on it, which keeps the two from drifting apart. */}
-          <ThreadPrimitive.Messages className="space-y-7" components={{ Message: () => <MessageItem /> }} />
+              branches on it, which keeps the two from drifting apart. The rhythm lives on this
+              wrapper because the primitive itself is unstyled by design. */}
+          <div className="space-y-7">
+            <ThreadPrimitive.Messages components={{ Message: () => <MessageItem /> }} />
+          </div>
         </div>
       </ThreadPrimitive.Viewport>
 

@@ -63,7 +63,11 @@ const UserMessage: React.FC = () => {
 
 /** Files the user brought to this turn, listed rather than previewed. */
 const MessageAttachments: React.FC = () => {
-  const attachments = useAuiState((s) => messageMeta(s.message.metadata?.custom).attachments);
+  // Select the raw metadata, which is a stable reference in the store. Deriving the list *outside*
+  // the selector keeps `useSyncExternalStore` from seeing a fresh array on every snapshot — which is
+  // an infinite render loop, not a slow one.
+  const custom = useAuiState((s) => s.message.metadata?.custom);
+  const attachments = messageMeta(custom).attachments;
   if (attachments.length === 0) return null;
 
   return (
@@ -212,7 +216,11 @@ const AssistantMessage: React.FC = () => {
   const messageId = useAuiState((s) => s.message.id);
   const isLast = useAuiState((s) => s.message.isLast);
   const isRunning = useAuiState((s) => s.thread.isRunning);
-  const { isStreaming, failed, feedback } = useAuiState((s) => messageMeta(s.message.metadata?.custom));
+  // One primitive per hook. A selector that returned the `messageMeta` object would be a new value
+  // on every snapshot, and `useSyncExternalStore` answers that with an infinite loop.
+  const isStreaming = useAuiState((s) => messageMeta(s.message.metadata?.custom).isStreaming);
+  const failed = useAuiState((s) => messageMeta(s.message.metadata?.custom).failed);
+  const feedback = useAuiState((s) => messageMeta(s.message.metadata?.custom).feedback);
   const steps = buildProgress[messageId] ?? [];
 
   // Actions belong to a settled answer. A turn that is still arriving has no stable text to copy and
@@ -339,16 +347,15 @@ export const AgentMark: React.FC<{ className?: string }> = ({ className = '' }) 
  */
 export const ScrollToLatest: React.FC = () => {
   const { t } = useWorkspace();
-  const scrollToBottom = ThreadPrimitive.ScrollToBottom;
 
   return (
-    <scrollToBottom
+    <ThreadPrimitive.ScrollToBottom
       className="flex cursor-pointer items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3 py-1.5 text-[12px] font-medium text-[var(--md-sys-color-on-surface)] shadow-[0_1px_3px_rgba(0,0,0,0.16)] transition-colors hover:bg-[var(--md-sys-color-state-hover)]"
       data-testid="new-response"
     >
       <ArrowDown size={13} />
       {t.newResponse}
-    </scrollToBottom>
+    </ThreadPrimitive.ScrollToBottom>
   );
 };
 

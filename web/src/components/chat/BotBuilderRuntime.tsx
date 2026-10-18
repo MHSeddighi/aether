@@ -73,12 +73,15 @@ export const projectMessage = (message: ChatMessage): ThreadMessageLike => ({
   role: message.sender === 'user' ? 'user' : 'assistant',
   content: message.content,
   createdAt: new Date(message.timestamp === 'Just now' ? Date.now() : Date.parse(message.timestamp) || Date.now()),
-  status:
-    message.sender === 'user'
-      ? { type: 'complete' }
-      : message.isStreaming
-        ? { type: 'running', step: null }
-        : { type: 'complete' },
+  // `status` belongs to assistant messages only; setting it on a user turn is rejected by the
+  // runtime. A streaming answer is `running`, a settled one is `complete` because generation stopped.
+  ...(message.sender === 'bot'
+    ? {
+        status: message.isStreaming
+          ? ({ type: 'running' } as const)
+          : ({ type: 'complete', reason: 'stop' } as const),
+      }
+    : {}),
   metadata: {
     custom: {
       isStreaming: Boolean(message.isStreaming),
@@ -126,11 +129,14 @@ export const BotBuilderRuntime: React.FC<{ children: ReactNode }> = ({ children 
     isRunning: isStreaming || isBuilding,
     convertMessage: projectMessage,
     adapters: { attachments: attachmentAdapter },
-    onNew: async ({ messages: sent }) => {
-      const latest = sent[sent.length - 1];
-      if (!latest) return;
-      const custom = latest.metadata?.custom as { attachments?: MessageAttachment[] } | undefined;
-      sendMessage(latest.content, custom?.attachments ?? []);
+    // One appended message at a time, so the text is the message's own text parts and the
+    // attachments ride along in the metadata the converter put there.
+    onNew: async (appended) => {
+      const text = appended.content
+        .map((part) => ('text' in part ? part.text : ''))
+        .join('');
+      const custom = appended.metadata?.custom as { attachments?: MessageAttachment[] } | undefined;
+      sendMessage(text, custom?.attachments ?? []);
     },
     onCancel: async () => {
       stopStreaming();

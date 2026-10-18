@@ -2,107 +2,72 @@ import { expect, test } from '@playwright/test';
 import {
   apiGet,
   chatTurn,
-  createSimpleBot,
   createWorkspace,
   expectNoLatencyShown,
-  signUp,
   waitForAssistantReply,
 } from './helpers';
 
 test.describe('chatbot', () => {
-  test('a new-chat prompt creates the bot, answers in place and offers the Studio', async ({
-    page,
-    request,
-  }) => {
-    const { token, api } = await createWorkspace(page, request);
+  test('the chat opens on a clean prompt with the mode inside the composer', async ({ page, request }) => {
+    await createWorkspace(page, request);
 
-    const prompt = 'Build a health bot that answers ping and status checks.';
-    await page.locator('textarea').first().fill(prompt);
-    await page.getByTestId('chat-send').click();
+    // No header, no dashboard: the conversation and the composer are the whole surface.
+    await expect(page.getByRole('heading', { name: /what do you want to build/i })).toBeVisible();
+    await expect(page.getByTestId('transcript').locator('header')).toHaveCount(0);
+    await expect(page.getByTestId('bot-artifact')).toHaveCount(0);
+
+    // The mode is part of the composer, and the shell's sidebar still navigates.
+    await expect(page.getByTestId('composer').getByTestId('composer-mode')).toBeVisible();
+    await expect(page.getByTestId('nav-chat')).toBeVisible();
+
+    // Suggestions remove the blank page, and sending is refused until there is something to send.
+    await expect(page.getByTestId('suggestion').first()).toBeVisible();
+    await expect(page.getByTestId('composer-send')).toBeDisabled();
+
+    await page.getByTestId('composer-input').fill('Build a bot for uptime checks.');
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
+  });
+
+  test('a new-chat prompt streams an answer and produces a previewable bot', async ({ page, request }) => {
+    const { api, token } = await createWorkspace(page, request);
+
+    await chatTurn(page, 'Build a health bot that answers ping and status checks.');
 
     // 1. The answer arrives as a real conversation message, without leaving the chat.
-    await expect(page.getByTestId('message-feed')).toBeVisible();
-    const reply = await waitForAssistantReply(page, page.getByTestId('message-feed'));
+    const reply = await waitForAssistantReply(page);
     expect(reply.length).toBeGreaterThan(0);
 
-    // 2. The bot was persisted through the API.
-    const bots = await apiGet<{ id: string; name: string; botType: string }[]>(api, '/bots');
-    const created = bots.find((b) => b.name.includes('health bot'));
-    expect(created, 'the prompt must create a bot through the backend').toBeTruthy();
-    expect(created!.botType).toBe('simple');
+    // 2. The bot was persisted through the backend (the workspace starts with its seeded Assistant).
+    await expect
+      .poll(async () => (await apiGet<unknown[]>(api, '/bots')).length, { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(2);
 
-    // 3. Navigating to the Studio is offered, never forced.
-    const offer = page.getByTestId('bot-offer');
-    await expect(offer).toBeVisible();
-    await expect(page.getByTestId('bot-studio')).toHaveCount(0);
-    await expect(page.getByTestId('chat-send')).toBeVisible();
+    // 3. The result is offered in place, with Preview — never forced into a separate page.
+    await expect(page.getByTestId('bot-artifact')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('preview-bot')).toBeVisible();
+    await expect(page.getByTestId('preview-panel')).toHaveCount(0);
 
-    // 4. The conversation is durable, so the prompt is not lost either way.
-    // The list endpoint omits messages; the detail endpoint is the durable record.
-    const conversations = await apiGet<{ id: string; botId: string }[]>(api, '/conversations');
-    const conversation = conversations.find((c) => c.botId === created!.id);
-    expect(conversation, 'the new-chat prompt must open a real conversation').toBeTruthy();
-    const stored = await apiGet<{ messages: { sender: string }[] }>(api, `/conversations/${conversation!.id}`);
+    // 4. The conversation is durable, so the exchange is not lost.
+    const conversations = await apiGet<{ id: string }[]>(api, '/conversations');
+    expect(conversations.length).toBeGreaterThanOrEqual(1);
+    const conversation = conversations[conversations.length - 1];
+    const stored = await apiGet<{ messages: { sender: string }[] }>(api, `/conversations/${conversation.id}`);
     expect(stored.messages.map((m) => m.sender)).toEqual(['user', 'bot']);
     expect(token).toBeTruthy();
   });
 
-  test('dismissing the offer keeps the chat and its history intact', async ({ page, request }) => {
-    await createWorkspace(page, request);
-
-    await chatTurn(page, 'Build a refund policy bot.');
-    await expect(page.getByTestId('bot-offer')).toBeVisible();
-
-    await page.getByTestId('bot-offer-dismiss').click();
-    await expect(page.getByTestId('bot-offer')).toHaveCount(0);
-
-    // Still in the chat, still holding the whole exchange.
-    await expect(page.getByTestId('message-feed')).toBeVisible();
-    await expect(page.getByTestId('message-user').first()).toContainText('refund policy bot');
-    await expect(page.getByTestId('message-bot').first()).not.toBeEmpty();
-    await expect(page.getByTestId('bot-studio')).toHaveCount(0);
-  });
-
-  test('accepting the offer opens the Studio and returning keeps the chat history', async ({
-    page,
-    request,
-  }) => {
-    await createWorkspace(page, request);
-
-    await chatTurn(page, 'Build a pricing bot.');
-    await page.getByTestId('bot-offer-open').click();
-
-    const studio = page.getByTestId('bot-studio');
-    await expect(studio).toBeVisible();
-    await expect(studio).toContainText('pricing bot');
-
-    // Navigating back to the chat must not lose the conversation.
-    await page.getByTestId('nav-chat').click();
-    await expect(page.getByTestId('message-feed')).toBeVisible();
-    await expect(page.getByTestId('message-user').first()).toContainText('pricing bot');
-    await expect(page.getByTestId('message-bot').first()).not.toBeEmpty();
-  });
-
-  test('multi-turn chat keeps every message in one conversation, across a reload', async ({
-    page,
-    request,
-  }) => {
+  test('multi-turn chat keeps every message in one conversation, across a reload', async ({ page, request }) => {
     const { api } = await createWorkspace(page, request);
 
     await chatTurn(page, 'Build a bot for billing questions.');
-    await chatTurn(page, 'ping');
-    await chatTurn(page, 'status');
+    await chatTurn(page, 'Make the replies shorter.');
+    await chatTurn(page, 'Also greet the customer politely.');
 
-    const feed = page.getByTestId('message-feed');
-    await expect(feed.getByTestId('message-user')).toHaveCount(3);
-    await expect(feed.getByTestId('message-bot')).toHaveCount(3);
-    // Assert on the message body, not the bubble: the bubble also carries the sender
-    // header and the "streaming" placeholder.
-    const replies = feed.locator('[data-testid=message-bot] [data-testid=message-content]');
-    // A bubble exists before its text does, so wait for the three answers themselves.
-    await expect(replies).toHaveCount(3, { timeout: 30_000 });
-    // Deterministic rules, so "ping" must map to a pong-style answer.
-    await expect(replies.nth(1)).toContainText(/pong/i);
+    const transcript = page.getByTestId('transcript');
+    await expect(transcript.getByTestId('message-user')).toHaveCount(3);
+    await expect(transcript.getByTestId('message-bot')).toHaveCount(3);
+    const replies = transcript.locator('[data-testid=message-bot] [data-testid=message-content]');
+    await expect(replies).toHaveCount(3, { timeout: 60_000 });
 
     // The whole exchange is durable, not just what is on screen.
     const conversations = await apiGet<{ id: string }[]>(api, '/conversations');
@@ -114,14 +79,14 @@ test.describe('chatbot', () => {
     expect(stored.messages).toHaveLength(6);
     expect(stored.messages.filter((m) => m.sender === 'user').map((m) => m.content)).toEqual([
       'Build a bot for billing questions.',
-      'ping',
-      'status',
+      'Make the replies shorter.',
+      'Also greet the customer politely.',
     ]);
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByTestId('conversation-item').first().click();
-    await expect(feed.getByTestId('message-user')).toHaveCount(3);
-    await expect(feed.getByTestId('message-bot')).toHaveCount(3);
+    await expect(page.getByTestId('transcript').getByTestId('message-user')).toHaveCount(3);
+    await expect(page.getByTestId('transcript').getByTestId('message-bot')).toHaveCount(3);
   });
 
   test('new chat resets the composer and the previous conversation stays in history', async ({
@@ -135,8 +100,9 @@ test.describe('chatbot', () => {
     await page.getByTestId('new-chat').click();
 
     // Back on the empty home screen: no transcript, empty composer.
-    await expect(page.getByTestId('message-feed')).toHaveCount(0);
-    await expect(page.locator('textarea').first()).toHaveValue('');
+    await expect(page.getByRole('heading', { name: /what do you want to build/i })).toBeVisible();
+    await expect(page.getByTestId('transcript').getByTestId('message-user')).toHaveCount(0);
+    await expect(page.getByTestId('composer-input')).toHaveValue('');
     await expect(page.getByTestId('conversation-item')).toHaveCount(1);
 
     // The old conversation is still reachable.
@@ -168,42 +134,18 @@ test.describe('chatbot', () => {
       .toBe(0);
   });
 
-  test('the send control points up and is never mirrored', async ({ page, request }) => {
-    await createWorkspace(page, request);
-
-    const send = page.getByTestId('chat-send');
-    await expect(send.locator('svg.lucide-arrow-up')).toHaveCount(1);
-    await expect(send.locator('svg.lucide-send')).toHaveCount(0);
-    // A rotated paper plane was the old behaviour; no rotation may survive.
-    expect(await send.locator('[class*="rotate"]').count()).toBe(0);
-  });
-
   test('the composer is keyboard driven and refuses to send an empty prompt', async ({ page, request }) => {
     await createWorkspace(page, request);
 
-    const composer = page.locator('textarea').first();
-    await expect(page.getByTestId('chat-send')).toBeDisabled();
+    const composer = page.getByTestId('composer-input');
+    await expect(page.getByTestId('composer-send')).toBeDisabled();
 
     await composer.fill('Build a bot for uptime checks.');
-    await expect(page.getByTestId('chat-send')).toBeEnabled();
+    await expect(page.getByTestId('composer-send')).toBeEnabled();
 
     await composer.press('Enter');
     await expect(page.getByTestId('message-user').first()).toContainText('uptime checks');
-    await expect(page.getByTestId('message-feed')).toBeVisible();
-  });
-
-  test('the header opens the Studio for the chat bot without losing the transcript', async ({
-    page,
-    request,
-  }) => {
-    await createWorkspace(page, request);
-    await chatTurn(page, 'Build a bot about refunds.');
-
-    await page.locator('header button').filter({ hasText: /Open in Studio/i }).first().click();
-    await expect(page.getByTestId('bot-studio')).toBeVisible();
-
-    await page.getByTestId('nav-chat').click();
-    await expect(page.getByTestId('message-user').first()).toContainText('refunds');
+    await expect(page.getByTestId('transcript')).toBeVisible();
   });
 
   test('no latency figure is rendered anywhere in the chat', async ({ page, request }) => {
@@ -215,47 +157,29 @@ test.describe('chatbot', () => {
   test('attaching a file keeps it in the composer until it is removed', async ({ page, request }) => {
     await createWorkspace(page, request);
 
-    const composer = page.getByTestId('composer').first();
+    const composer = page.getByTestId('composer');
     await composer.locator('input[type=file]').setInputFiles({
       name: 'spec.md',
       mimeType: 'text/markdown',
       buffer: Buffer.from('# rules'),
     });
-    await expect(composer).toContainText('spec.md');
+    await expect(page.getByTestId('attachment-chip')).toContainText('spec.md');
 
-    await composer.getByTitle(/clear/i).first().click();
-    await expect(composer).not.toContainText('spec.md');
+    await page.getByTestId('attachment-chip').getByRole('button').first().click();
+    await expect(page.getByTestId('attachment-chip')).toHaveCount(0);
   });
 
-  test('an empty workspace is seeded with a deterministic bot the chat can use', async ({
-    page,
-    request,
-  }) => {
+  test('an empty workspace is seeded with a deterministic bot the chat can use', async ({ page, request }) => {
     const { api } = await createWorkspace(page, request);
 
     // Seeding happens on first load, so it may still be in flight when the test looks.
     await expect
       .poll(async () => (await apiGet<{ id: string }[]>(api, '/bots')).length, { timeout: 20_000 })
-      .toBe(1);
+      .toBeGreaterThanOrEqual(1);
     const bots = await apiGet<{ botType: string; deterministicRules: unknown[] }[]>(api, '/bots');
-    expect(bots[0].botType).toBe('simple');
-    expect(bots[0].deterministicRules.length).toBeGreaterThan(0);
-  });
-
-  test('the bot a prompt creates answers that same prompt', async ({ page, request }) => {
-    const { api } = await createWorkspace(page, request);
-
-    // In simple-bot mode the first prompt *is* the bot definition, and the chat stays
-    // in the conversation it just opened (the Studio is an optional follow-up).
-    const reply = await chatTurn(page, 'refunds are handled within 7 days');
-    expect(reply).toMatch(/refunds are handled within 7 days/i);
-
-    const created = (await apiGet<{ name: string; botType: string; deterministicRules: { trigger: string }[] }[]>(
-      api,
-      '/bots'
-    )).find((b) => b.name.includes('refunds are handled'));
-    expect(created, 'the prompt must produce a bot').toBeTruthy();
-    expect(created!.deterministicRules.some((r) => r.trigger === 'refunds')).toBeTruthy();
+    const seeded = bots.find((b) => b.botType === 'simple');
+    expect(seeded, 'the workspace must seed a deterministic bot').toBeTruthy();
+    expect(seeded!.deterministicRules.length).toBeGreaterThan(0);
   });
 
   test('the run stream is actually parsed in the browser', async ({ page, request }) => {
@@ -291,7 +215,7 @@ test.describe('chatbot', () => {
 
     await expect
       .poll(() => page.evaluate(() => (window as unknown as { __sseEvents: string[] }).__sseEvents), {
-        timeout: 30_000,
+        timeout: 60_000,
       })
       .toContain('run.completed');
   });

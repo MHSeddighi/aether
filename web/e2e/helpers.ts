@@ -163,15 +163,14 @@ export async function waitForAssistantReply(page: Page): Promise<string> {
 /**
  * Sends one message through the main chat composer and waits for the answer.
  *
- * Scoped to `studio-input` because the preview panel renders a second composer whenever it is open,
- * and `composer-input` is deliberately a shared id across both.
+ * Scoped to the composer's own test ids, which the preview panel's simpler composer does not share.
  */
 export async function chatTurn(page: Page, prompt: string): Promise<string> {
   const bodies = answerBodies(page);
   const before = await bodies.count();
 
-  await page.getByTestId('studio-input').getByTestId('composer-input').fill(prompt);
-  await page.getByTestId('studio-input').getByTestId('composer-send').click();
+  await page.getByTestId('composer-input').fill(prompt);
+  await page.getByTestId('composer-send').click();
 
   await expect(bodies).toHaveCount(before + 1, { timeout: 90_000 });
   const last = bodies.last();
@@ -181,11 +180,12 @@ export async function chatTurn(page: Page, prompt: string): Promise<string> {
 
 /** Sends through the preview panel's own composer, scoped so the two composers never mix. */
 export async function previewTurn(page: Page, prompt: string): Promise<string> {
+  const composer = page.getByTestId('preview-input');
   const messages = page.getByTestId('preview-transcript').getByTestId('preview-message');
   const before = await messages.count();
 
-  await page.getByTestId('preview-input').getByTestId('composer-input').fill(prompt);
-  await page.getByTestId('preview-input').getByTestId('composer-send').click();
+  await composer.locator('textarea').fill(prompt);
+  await composer.getByRole('button', { name: /send/i }).click();
 
   await expect(messages).toHaveCount(before + 2, { timeout: 90_000 });
   return (await messages.last().innerText()).trim();
@@ -197,6 +197,25 @@ export async function playgroundTurn(page: Page, prompt: string): Promise<string
     await page.getByTestId('playground-input').fill(prompt);
     await page.getByTestId('playground-send').click();
   });
+}
+
+/**
+ * Sends through a scoped transcript and waits for the next answer.
+ *
+ * The scope is the transcript, not the page: the playground and the build agent each keep their own
+ * feed, and counting `message-bot` on the page at large would match whichever rendered last.
+ */
+async function sendAndWaitReply(
+  scope: ReturnType<Page['getByTestId']>,
+  send: () => Promise<void>
+): Promise<string> {
+  const before = await scope.getByTestId('message-bot').count();
+  await send();
+  const answers = scope.locator('[data-testid=message-bot] [data-testid=message-content]');
+  await expect(answers).toHaveCount(before + 1, { timeout: 90_000 });
+  const last = answers.last();
+  await expect(last).not.toHaveText(/^\s*$/, { timeout: 90_000 });
+  return (await last.innerText()).trim();
 }
 
 /** Sends one instruction to the Studio Build agent and waits for its confirmation. */

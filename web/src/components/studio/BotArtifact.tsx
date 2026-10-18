@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { MoreHorizontal, Play } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { ArtifactStatus, BotItem } from '../../types/agent';

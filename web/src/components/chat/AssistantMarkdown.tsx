@@ -77,7 +77,10 @@ const CodeHeader: React.FC<{ language?: string; code: string }> = ({ language, c
 const CodeBlock: React.FC<ComponentPropsWithoutRef<'pre'>> = ({ children, ...rest }) => (
   <pre
     {...rest}
-    className="my-2.5 overflow-x-auto rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-2.5 font-mono text-[12px] leading-5 text-[var(--md-sys-color-on-surface)]"
+    // The `code` inside a block is the inline-chip component Assistant UI composes in; the
+    // descendant overrides strip that chip back to plain text so block code is one surface, not
+    // a chip inside a box.
+    className="my-2.5 overflow-x-auto rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-2.5 font-mono text-[12px] leading-5 text-[var(--md-sys-color-on-surface)] [&_code]:rounded-none [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-[12px]"
   >
     {children}
   </pre>
@@ -124,15 +127,6 @@ export const markdownComponents = {
   code: InlineCode,
   pre: CodeBlock,
   CodeHeader,
-  SyntaxHighlighter: ({ components: { Pre, Code }, code, node }: {
-    components: { Pre: typeof CodeBlock; Code: typeof InlineCode };
-    code: string | React.ReactNode | undefined;
-    node?: unknown;
-  }) => (
-    <Pre node={node as never}>
-      <Code node={node as never}>{code}</Code>
-    </Pre>
-  ),
   // Tables get a surface because they are read by scanning across, not by reading prose.
   table: ({ children }: { children?: React.ReactNode }) => (
     <div className="my-2.5 overflow-x-auto rounded-lg border border-[var(--md-sys-color-outline-variant)]">

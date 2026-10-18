@@ -116,13 +116,15 @@ export const Composer: React.FC = () => {
       className="rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] transition-colors focus-within:border-[var(--md-sys-color-outline)]"
       data-testid="composer"
     >
+      {/* Chips, not preview cards: an attachment is context for the turn, not the subject of it. */}
       {attachmentCount > 0 && (
-        <ComposerPrimitive.Attachments
-          components={{ Attachment: AttachmentChip }}
+        <div
           className="flex flex-wrap gap-1.5 px-3 pt-2.5"
           aria-label={t.attachFilesLabel}
           data-testid="composer-attachments"
-        />
+        >
+          <ComposerPrimitive.Attachments components={{ Attachment: AttachmentChip }} />
+        </div>
       )}
 
       <div className="flex items-end gap-1 p-1.5">
@@ -138,7 +140,6 @@ export const Composer: React.FC = () => {
         <ModeSelector />
 
         <ComposerPrimitive.Input
-          ref={inputRef}
           rows={1}
           placeholder={t.buildPlaceholder}
           aria-label={t.buildPlaceholder}
