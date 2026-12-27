@@ -35,24 +35,24 @@ export const BuildActivity: React.FC<{ steps: ProgressStep[]; running: boolean }
         type="button"
         onClick={() => setOpen(true)}
         data-testid="activity-details"
-        className="mt-1.5 flex cursor-pointer items-center gap-1 text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:text-[var(--md-sys-color-on-surface)]"
+        className="mt-2 flex cursor-pointer items-center gap-2 text-[length:var(--md-sys-typescale-label-sm)] text-[var(--md-sys-color-on-surface-variant)] transition-all duration-150 hover:bg-[var(--md-sys-color-state-hover)]"
       >
         <ChevronRight size={11} />
         {t.detailsLabel}
-        <span className="text-[var(--md-sys-color-outline)]">·</span>
+        <span className="mx-1.5 text-[var(--md-sys-color-outline)]">·</span>
         {failed ? t.stepFailed : `${done}/${steps.length}`}
       </button>
     );
   }
 
   return (
-    <div className="mt-1.5" data-testid="build-activity">
-      <ul className="space-y-0.5">
+    <div className="mt-2" data-testid="build-activity">
+      <ul className="space-y-1">
         {steps.map((step) => (
           <li
             key={step.id}
             data-status={step.status}
-            className={`flex items-center gap-1.5 text-[11.5px] leading-5 ${
+            className={`flex items-center gap-2 text-[length:var(--md-sys-typescale-body-sm)] leading-5 ${
               step.status === 'running'
                 ? 'text-[var(--md-sys-color-on-surface)]'
                 : step.status === 'failed'
@@ -68,7 +68,7 @@ export const BuildActivity: React.FC<{ steps: ProgressStep[]; running: boolean }
               // One breathing dot. `motion-reduce` removes the animation entirely rather than
               // replacing it with something else to look at.
               <span
-                className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--md-sys-color-primary)] motion-reduce:animate-none"
+                className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--md-sys-color-primary)] motion-reduce:animate-none"
                 aria-hidden="true"
               />
             )}
@@ -81,7 +81,7 @@ export const BuildActivity: React.FC<{ steps: ProgressStep[]; running: boolean }
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="mt-1 flex cursor-pointer items-center gap-1 text-[11px] text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:text-[var(--md-sys-color-on-surface)]"
+          className="mt-2 flex cursor-pointer items-center gap-2 text-[length:var(--md-sys-typescale-label-sm)] text-[var(--md-sys-color-on-surface-variant)] transition-all duration-150 hover:bg-[var(--md-sys-color-state-hover)]"
         >
           <ChevronRight size={11} className="rotate-90" />
           {t.detailsLabel}

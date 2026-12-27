@@ -13,6 +13,7 @@ from app.domain.bots import (
     Bot,
     BotBillingUsage,
     BotMetrics,
+    BotPhase,
     BotStatus,
     BotType,
     BotVariable,
@@ -81,6 +82,10 @@ def to_domain(row: BotRow, versions: list[BotVersionRow] | None = None) -> Bot:
         max_output_tokens=row.max_output_tokens,
         status=BotStatus(row.status),
         enabled=row.enabled,
+        platform=row.platform,
+        bot_token=row.bot_token,
+        phase=BotPhase(row.phase or "dev"),
+        published_at=row.published_at,
         version=row.version,
         versions=[version_from_snapshot(v) for v in (versions or [])],
         metrics=BotMetrics.model_validate(row.metrics or {}),
@@ -131,6 +136,10 @@ def apply_to_row(row: BotRow, bot: Bot) -> BotRow:
     row.max_output_tokens = bot.max_output_tokens
     row.status = str(bot.status)
     row.enabled = bot.enabled
+    row.platform = bot.platform
+    row.bot_token = bot.bot_token
+    row.phase = str(bot.phase)
+    row.published_at = bot.published_at
     row.version = bot.version
     row.metrics = bot.metrics.model_dump()
     row.billing_usage = bot.billing_usage.model_dump() if bot.billing_usage else None
@@ -165,6 +174,10 @@ class BotRepository:
             max_output_tokens=bot.max_output_tokens,
             status=str(bot.status),
             enabled=bot.enabled,
+            platform=bot.platform,
+            bot_token=bot.bot_token,
+            phase=str(bot.phase),
+            published_at=bot.published_at,
             version=bot.version,
             metrics=bot.metrics.model_dump(),
             billing_usage=bot.billing_usage.model_dump() if bot.billing_usage else None,

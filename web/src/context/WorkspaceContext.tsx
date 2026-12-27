@@ -45,8 +45,10 @@ import {
   authApi,
   botsApi,
   BotWrite,
+  buildsApi,
   conversationsApi,
   knowledgeApi,
+  paymentsApi,
   runsApi,
   toolsApi,
   ToolWrite,
@@ -57,7 +59,10 @@ import {
   ProgressStep,
   finishProgress,
   reduceProgress,
+  stageForBuildStep,
+  stageTranslationKey,
 } from '../components/chat/stages';
+import type { BuildCheckpoint } from '../types/agent';
 
 export type MainSection = 'chat' | 'bots' | 'tools' | 'knowledge' | 'settings';
 
@@ -159,7 +164,17 @@ interface WorkspaceContextType {
   closePreview: () => void;
   /** Saves an edit from the compact config. Only the keys the editor touched are sent. */
   saveArtifact: (changes: Partial<BotItem>) => Promise<void>;
-  publishArtifact: () => void;
+  /**
+   * The paid publish flow: creates a Zarinpal checkout and sends the browser to the gateway.
+   * Settling happens on the `/publish/callback` route when the user returns.
+   */
+  publishArtifact: () => Promise<{ redirectUrl: string; paymentId: string } | 'not-connected'>;
+  /** Attach an existing bot to the chat like a file: the next turn continues building it. */
+  attachBot: (bot: BotItem | null) => void;
+  /** The bot currently attached, echoed as a chip in the composer. */
+  attachedBot: BotItem | null;
+  /** All bots, for the composer's attach menu (same list the studio renders). */
+  attachableBots: BotItem[];
   /** True while the AI is turning a prompt into a bot proposal. */
   isBuilding: boolean;
 
@@ -456,6 +471,8 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
   const [previewMessages, setPreviewMessages] = useState<ChatMessage[]>([]);
   const [isPreviewStreaming, setIsPreviewStreaming] = useState(false);
 
+  const [attachedBotId, setAttachedBotId] = useState<string | null>(null);
+
   const [botSimulationMessages, setBotSimulationMessages] = useState<ChatMessage[]>([]);
   const [agentEditMessages, setAgentEditMessages] = useState<ChatMessage[]>([
     {
@@ -528,6 +545,10 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
   );
 
   // --- cache-backed writes -------------------------------------------------
+
+  // The attached bot, mirrored to a ref so send-time reads never lag one render.
+  const attachedBotIdRef = useRef<string | null>(null);
+  attachedBotIdRef.current = attachedBotId;
 
   /** Refreshes every collection the workspace owns. */
   const reloadWorkspace = useCallback(async () => {
@@ -910,13 +931,97 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
     [artifact, updateBotMutation]
   );
 
-  const publishArtifact = useCallback(() => {
-    if (!artifact) return;
-    updateBotMutation.mutate(
-      { id: artifact.id, body: { enabled: true, status: 'active' } },
-      { onSuccess: () => setArtifactStatus('published') }
-    );
-  }, [artifact, updateBotMutation]);
+  /**
+   * The paid publish flow: one checkout, one redirect. Settlement confirmation happens on the
+   * `/publish/callback` route when the gateway sends the user back; only a verified payment lets
+   * `publish` start the production build (server-enforced).
+   */
+  /**
+   * Attach an existing bot to the chat like a file. Consumed by the *next* send: a new conversation
+   * is created bound to it (`bot-building`), an open conversation is re-bound in place.
+   */
+  const attachBot = useCallback((bot: BotItem | null) => {
+    setAttachedBotId(bot?.id ?? null);
+  }, []);
+
+  const attachedBot = useMemo(
+    () => (attachedBotId ? bots.find((b) => b.id === attachedBotId) ?? null : null),
+    [attachedBotId, bots]
+  );
+
+  /**
+   * One durable build, driven to completion from the chat.
+   *
+   * The build already runs durably in a Temporal workflow; polling its persisted checkpoints and
+   * rendering them as the same activity vocabulary the run events use (Rule: one progress list, one
+   * source of truth per turn). Terminal states stop the loop; polling cadence is local to the chat
+   * because the checkpoints are a REST table, not a stream.
+   */
+  const runDeliveryBuild = useCallback(
+    async (botId: string, progressKey: string, phase: 'dev' | 'prod', assistantId: string, conversationId: string) => {
+      let buildId: string;
+      try {
+        ({ buildId } = phase === 'dev' ? await buildsApi.startDev(botId) : await paymentsApi.publish(botId));
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 409) {
+          patchMessage(conversationId, assistantId, (m) => ({
+            ...m,
+            content:
+              `${m.content}\n\n` +
+              `${phase === 'prod' ? '_The publish payment is not settled yet._' : '_This bot has no ' +
+                'delivery platform connected yet. Open the bot in the Studio and set its platform and ' +
+                'token, then rebuild._'}`,
+          }));
+        }
+        return;
+      }
+      const pollSeconds = phase === 'dev' ? 2.5 : 3;
+      for (let attempt = 0; attempt < 240; attempt += 1) {
+        if (activeConversationIdRef.current !== conversationId) return;
+        const build = await buildsApi.get(buildId);
+        const mapped: ProgressStep[] = [];
+        for (const checkpoint of build.checkpoints) {
+          const stage = stageForBuildStep(checkpoint.step);
+          if (!stage) continue;
+          const label = t[stageTranslationKey(stage)];
+          if (!label) continue;
+          mapped.push({
+            id: stage,
+            label: String(label),
+            status:
+              checkpoint.status === 'succeeded'
+                ? 'done'
+                : checkpoint.status === 'failed'
+                  ? 'failed'
+                  : 'running',
+          });
+        }
+        if (build.status === 'failed' && mapped.every((s) => s.status !== 'failed')) {
+          mapped.push({ id: 'launching', label: String(t.progressLaunching), status: 'failed' });
+        }
+        setBuildProgress((prev) => ({
+          ...prev,
+          [progressKey]: build.status === 'succeeded' ? finishProgress(mapped) : mapped,
+        }));
+        if (build.status !== 'pending' && build.status !== 'running') {
+          queryClient.invalidateQueries({ queryKey: queryKeys.bots });
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, pollSeconds * 1_000));
+      }
+    },
+    [patchMessage, queryClient, t]
+  );
+
+  const publishArtifact = useCallback(async () => {
+    if (!artifact) return 'not-connected';
+    const bot = bots.find((b) => b.id === artifact.id) ?? artifact;
+    if (!bot.platform) return 'not-connected';
+    const checkout = await paymentsApi.checkout(artifact.id);
+    const redirectUrl = checkout.redirectUrl ?? `${window.location.origin}/publish/callback?payment_id=${checkout.paymentId}`;
+    window.location.assign(redirectUrl);
+    return { redirectUrl, paymentId: checkout.paymentId };
+  }, [artifact, bots]);
 
   const finalizeRun = useCallback(async (conversationId: string, assistantId: string) => {
     const current = activeRunRef.current;
@@ -946,8 +1051,10 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
       const proposal = answered?.botProposal?.proposedBot;
       if (proposal && Object.keys(proposal).length > 0) {
         setIsBuilding(true);
+        let botId: string | null = null;
         try {
           await applyProposal(proposal);
+          botId = conversations.find((c) => c.id === conversationId)?.botId ?? null;
         } catch (error) {
           patchMessage(conversationId, assistantId, (m) => ({
             ...m,
@@ -956,12 +1063,24 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
         } finally {
           setIsBuilding(false);
         }
+        // Once the change is durably applied, hand it a container: the dev build is free and
+        // temporary, its checkpoints appear in this very transcript under the same turn.
+        if (botId && fresh.mode === 'bot-building') {
+          const builtBot = bots.find((b) => b.id === botId);
+          await runDeliveryBuild(
+            botId,
+            `${conversationId}:${assistantId}`,
+            builtBot?.phase === 'prod' ? 'prod' : 'dev',
+            assistantId,
+            conversationId
+          );
+        }
       }
     } catch {
       // Keep whatever was streamed if the refresh fails.
       patchMessage(conversationId, assistantId, (m) => ({ ...m, isStreaming: false }));
     }
-  }, [applyProposal, patchMessage, queryClient, updateConversations]);
+  }, [applyProposal, patchMessage, queryClient, runDeliveryBuild, updateConversations]);
 
   const startRunStream = useCallback(
     (conversationId: string, runId: string, assistantId: string) => {
@@ -1038,17 +1157,26 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
     setIsStreaming(true);
     void (async () => {
       try {
+        // An attached bot is the conversation's subject: like attaching a file, the *next* turn
+        // binds to it (protobuf of a binding, not a read-only reference). Both a fresh chat and an
+        // open one accept it — the binding is simply the conversation's subject from now on.
+        const attachTarget = attachedBotIdRef.current;
         if (!activeConversationIdRef.current) {
           // A builder chat runs against the workspace's builder host until the AI produces the
-          // artifact; every other mode keeps talking to the bot the user selected.
+          // artifact; every other mode keeps talking to the bot the user selected. An attached bot
+          // overrides both, and the conversation carries on its building from there.
           const isBuilder = agentModeRef.current === 'agent-bot';
-          const botId = isBuilder ? await builderHost() : selectedBotIdRef.current;
+          const boundBotId = attachTarget ?? (isBuilder ? await builderHost() : selectedBotIdRef.current);
           const created = await conversationsApi.create({
-            bot_id: botId,
+            bot_id: boundBotId,
             title: text.slice(0, 36) || 'New Conversation',
             // `bot-building` is what makes the turn produce a bot proposal instead of prose.
-            mode: isBuilder ? 'bot-building' : agentModeRef.current,
+            mode: attachTarget || isBuilder ? 'bot-building' : agentModeRef.current,
           });
+          if (attachTarget) {
+            setAttachedBotId(null);
+            attachedBotIdRef.current = null;
+          }
           updateConversations((prev) => [
             { ...created, messages: [] },
             ...prev.filter((c) => c.id !== created.id),
@@ -1057,6 +1185,11 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
           activeConversationIdRef.current = created.id;
         }
         const conversationId = activeConversationIdRef.current as string;
+        if (attachTarget && conversationId) {
+          await bindArtifact(conversationId, attachTarget);
+          setAttachedBotId(null);
+          attachedBotIdRef.current = null;
+        }
         const result = await sendMessageMutation.mutateAsync({
           conversationId,
           content: text,
@@ -1628,6 +1761,9 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
         closePreview,
         saveArtifact,
         publishArtifact,
+        attachBot,
+        attachedBot,
+        attachableBots: bots,
         isBuilding,
         previewMessages,
         sendPreviewMessage,

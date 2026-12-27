@@ -12,9 +12,12 @@ import type {
   BotItem,
   BotVariable,
   BotVersion,
+  BuildCheckpoint,
+  BuildState,
   ChatConversation,
   ChatMessage,
   KnowledgeItem,
+  PaymentCheckout,
   RunEvent,
   RunRecord,
   ToolItem,
@@ -238,6 +241,9 @@ export interface BotWrite {
   max_output_tokens?: number;
   status?: 'active' | 'draft' | 'archived';
   enabled?: boolean;
+  /** Delivery platform (telegram/bale); sent together with a fresh or unchanged token. */
+  platform?: 'telegram' | 'bale' | null;
+  bot_token?: string;
 }
 
 export const botsApi = {
@@ -347,4 +353,74 @@ export interface CatalogModel {
 
 export const modelsApi = {
   list: () => request<CatalogModel[]>('/models'),
+};
+
+// --- delivery builds ------------------------------------------------------
+
+interface RawBuild {
+  build_id: string;
+  bot_id: string;
+  bot_version_id: string;
+  status: BuildState['status'];
+  image_tag?: string | null;
+  failure?: Record<string, unknown> | null;
+  created_at: string | null;
+  finished_at?: string | null;
+}
+
+interface RawCheckpoint {
+  step: BuildCheckpoint['step'];
+  status: BuildCheckpoint['status'];
+  output?: Record<string, unknown>;
+  error?: BuildCheckpoint['error'];
+}
+
+function fromRawBuild(raw: RawBuild, checkpoints: RawCheckpoint[] = []): BuildState {
+  return {
+    buildId: raw.build_id,
+    botId: raw.bot_id,
+    botVersionId: raw.bot_version_id,
+    status: raw.status,
+    checkpoints,
+    createdAt: raw.created_at ?? '',
+  };
+}
+
+/**
+ * Builds are polled, never streamed: the checkpoints are persisted rows, and a single GET answers
+ * "how far did it get". Cadence lives in the calling hooks, not here.
+ */
+export const buildsApi = {
+  async get(id: string): Promise<BuildState> {
+    const raw = await request<RawBuild & { checkpoints?: RawCheckpoint[] }>(`/builds/${id}`);
+    return fromRawBuild(raw, raw.checkpoints ?? []);
+  },
+  cancel: (id: string) =>
+    request<{ build_id: string; status: string }>(`/builds/${id}/cancel`, { method: 'POST' }),
+  /** Development build (free, temporary container); fails with reason when no platform is set. */
+  async startDev(botId: string): Promise<{ buildId: string; phase: 'dev' }> {
+    const raw = await request<{ build_id: string; phase: 'dev' }>(`/bots/${botId}/builds`, {
+      method: 'POST',
+      body: { specification: '' },
+    });
+    return { buildId: raw.build_id, phase: raw.phase };
+  },
+};
+
+// --- payments (paid publish) ---------------------------------------------
+
+export const paymentsApi = {
+  /** Create a Zarinpal checkout for publishing this bot; the frontend redirects to the URL. */
+  checkout: (botId: string) =>
+    request<PaymentCheckout>('/payments', { method: 'POST', body: { bot_id: botId } }),
+  /** Verify on return from the gateway; settled when `status === 'paid'`. */
+  verify: (paymentId: string) =>
+    request<PaymentCheckout>(`/payments/${paymentId}/verify`, { method: 'POST' }),
+  /** Start the paid production build (requires a settled payment; 409 with `payment_required` otherwise). */
+  async publish(botId: string): Promise<{ buildId: string; phase: 'prod' }> {
+    const raw = await request<{ build_id: string; phase: 'prod' }>(`/bots/${botId}/publish`, {
+      method: 'POST',
+    });
+    return { buildId: raw.build_id, phase: raw.phase };
+  },
 };

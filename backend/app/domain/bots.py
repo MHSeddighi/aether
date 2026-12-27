@@ -38,6 +38,20 @@ class BotStatus(StrEnum):
     ARCHIVED = "archived"
 
 
+class BotPhase(StrEnum):
+    """How far the bot is on the delivery ladder: development is free, publishing is paid."""
+
+    DEV = "dev"
+    PROD = "prod"
+
+
+class BotPlatform(StrEnum):
+    """The messenger this bot speaks on. `None` means the bot has no delivery channel yet."""
+
+    TELEGRAM = "telegram"
+    BALE = "bale"
+
+
 class DeterministicRule(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -178,6 +192,13 @@ class Bot(BaseModel):
     max_output_tokens: int = Field(default=2048, ge=16, le=131072)
     status: BotStatus = BotStatus.ACTIVE
     enabled: bool = True
+    #: Delivery platform and its token. The token is a secret: it may never appear in
+    #: `bot_to_dict`, and only the generated connector context (and containers as env vars) ever
+    #: read it back.
+    platform: BotPlatform | None = None
+    bot_token: str | None = None
+    phase: BotPhase = BotPhase.DEV
+    published_at: datetime | None = None
     version: str = "1.0.0"
     versions: list[BotVersion] = Field(default_factory=list)
     metrics: BotMetrics = Field(default_factory=BotMetrics)
@@ -185,6 +206,14 @@ class Bot(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     last_used_at: datetime | None = None
+
+    @field_validator("platform", mode="before")
+    @classmethod
+    def _coerce_platform(cls, value: object) -> object:
+        """Accept the plain string a JSON payload and/or a PATCH carries; '' means none."""
+        if value == "":
+            return None
+        return value
 
     @model_validator(mode="after")
     def _unique_variable_names(self) -> Self:
@@ -312,6 +341,11 @@ def bot_to_dict(bot: Bot) -> dict[str, Any]:
         "maxOutputTokens": bot.max_output_tokens,
         "status": str(bot.status),
         "enabled": bot.enabled,
+        "platform": str(bot.platform) if bot.platform else None,
+        # `phase`/`published_at` are what the studio renders as the release state; the token is
+        # deliberately absent (a secret must not round-trip to the client).
+        "phase": str(bot.phase),
+        "publishedAt": bot.published_at.isoformat() if bot.published_at else None,
         "version": bot.version,
         "versions": [
             {

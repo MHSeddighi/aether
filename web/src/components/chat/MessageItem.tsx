@@ -38,15 +38,15 @@ const UserMessage: React.FC = () => {
   const [editing, setEditing] = useState(false);
 
   return (
-    <MessagePrimitive.Root className="group flex flex-col items-end" data-testid="message-user">
-      <p className="mb-1 px-0.5 text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+    <MessagePrimitive.Root className="group flex flex-col items-end gap-3" data-testid="message-user">
+      <p className="mb-1 text-[length:var(--md-sys-typescale-label-sm)] font-medium text-[var(--md-sys-color-on-surface-variant)]">
         {t.youLabel}
       </p>
 
       <MessagePrimitive.Parts
         components={{
           Text: ({ text }: { text: string }) => (
-            <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-ee-sm bg-[var(--md-sys-color-secondary-container)] px-3.5 py-2 text-[14px] leading-6 text-[var(--md-sys-color-on-secondary-container)]">
+            <div className="max-w-[85%] whitespace-pre-wrap rounded-xl rounded-ee-sm bg-[var(--md-sys-color-surface-container-low)] px-3.5 py-2.5 text-[length:var(--md-sys-typescale-body-md)] leading-relaxed text-[var(--md-sys-color-on-surface)]">
               {text}
             </div>
           ),
@@ -91,7 +91,7 @@ const MessageAttachments: React.FC = () => {
  * would leave the transcript without Copy or Edit for anyone not using a mouse.
  */
 const ActionRow: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="mt-1 flex items-center gap-0.5 opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none">
+  <div className="mt-2 flex items-center gap-1.5 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none">
     {children}
   </div>
 );
@@ -145,7 +145,7 @@ const EditHint: React.FC<{ onDismiss: () => void }> = ({ onDismiss }) => {
 
   return (
     <div
-      className="mt-1 flex items-center gap-2 text-[11px] text-[var(--md-sys-color-on-surface-variant)]"
+      className="mt-2 flex items-center gap-3 text-[length:var(--md-sys-typescale-label-sm)] text-[var(--md-sys-color-on-surface-variant)]"
       data-testid="edit-hint"
     >
       <button
@@ -155,13 +155,13 @@ const EditHint: React.FC<{ onDismiss: () => void }> = ({ onDismiss }) => {
           onDismiss();
           document.querySelector<HTMLTextAreaElement>('[data-testid=composer-input]')?.focus();
         }}
-        className="flex cursor-pointer items-center gap-1 font-medium text-[var(--md-sys-color-primary)] transition-colors hover:underline"
+        className="flex cursor-pointer items-center gap-1.5 font-medium text-[var(--md-sys-color-primary)] transition-all duration-150 hover:underline"
       >
         {t.editMessage}
         <Pencil size={11} />
       </button>
-      <IconButton label={t.cancel} onClick={onDismiss} size="sm">
-        <X size={12} />
+      <IconButton label={t.cancel} onClick={onDismiss} size="md">
+        <X size={13} />
       </IconButton>
     </div>
   );
@@ -236,13 +236,13 @@ const AssistantMessage: React.FC = () => {
         {isStreaming && !hasText ? (
           // Understated generation state: one breathing line, not a spinner or a skeleton.
           <span
-            className="inline-flex items-center gap-1.5 py-1 text-[13px] text-[var(--md-sys-color-on-surface-variant)]"
+            className="inline-flex items-center gap-1.5 py-1 text-[length:var(--md-sys-typescale-label-md)] text-[var(--md-sys-color-on-surface-variant)]"
             data-testid="generating"
             role="status"
             aria-live="polite"
           >
             <span
-              className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--md-sys-color-primary)] motion-reduce:animate-none"
+              className="h-2 w-2 animate-pulse rounded-full bg-[var(--md-sys-color-primary)] motion-reduce:animate-none"
               aria-hidden="true"
             />
             {t.streaming}
@@ -251,8 +251,8 @@ const AssistantMessage: React.FC = () => {
           <MessagePrimitive.Parts components={{ Text: () => <AssistantMarkdown testId="message-content" /> }} />
         )}
 
-        {failed && (
-          <div className="mt-2 flex items-center gap-2 text-[12px] text-[var(--md-sys-color-error)]" data-testid="message-error">
+{failed && (
+          <div className="mt-3 inline-flex items-center gap-2 rounded-[var(--md-shape-corner-lg)] border border-[var(--md-sys-color-error-container)] bg-[var(--md-sys-color-error-container)] px-3 py-2 text-[length:var(--md-sys-typescale-label-sm)] font-medium text-[var(--md-sys-color-error)]" data-testid="message-error">
             <TriangleAlert size={13} className="shrink-0" />
             <span>{t.stepFailed}</span>
             <button
@@ -305,9 +305,9 @@ const AssistantMessage: React.FC = () => {
 const AgentIdentity: React.FC = () => {
   const { t } = useWorkspace();
   return (
-    <div className="mb-1 flex items-center gap-1.5 px-0.5" data-testid="agent-identity">
+    <div className="mb-2 flex items-center gap-2" data-testid="agent-identity">
       <AgentMark />
-      <span className="text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+      <span className="text-[length:var(--md-sys-typescale-label-md)] font-medium text-[var(--md-sys-color-on-surface-variant)]">
         {t.assistantLabel}
       </span>
     </div>
@@ -350,7 +350,7 @@ export const ScrollToLatest: React.FC = () => {
 
   return (
     <ThreadPrimitive.ScrollToBottom
-      className="flex cursor-pointer items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3 py-1.5 text-[12px] font-medium text-[var(--md-sys-color-on-surface)] shadow-[0_1px_3px_rgba(0,0,0,0.16)] transition-colors hover:bg-[var(--md-sys-color-state-hover)]"
+      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3 py-1.5 text-[length:var(--md-sys-typescale-label-md)] font-medium text-[var(--md-sys-color-on-surface)] shadow-md transition-all duration-150 hover:bg-[var(--md-sys-color-state-hover)] hover:shadow-lg hover:border-[var(--md-sys-color-outline)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)] focus-visible:ring-offset-2"
       data-testid="new-response"
     >
       <ArrowDown size={13} />

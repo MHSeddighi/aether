@@ -93,6 +93,11 @@ export interface BotItem {
   maxOutputTokens?: number;
   status: 'active' | 'draft' | 'archived';
   enabled: boolean;
+  /** Delivery platform, when one is connected (see `delivery.ts`). */
+  platform?: 'telegram' | 'bale' | null;
+  /** Development until the bot is published to production. */
+  phase?: 'dev' | 'prod';
+  publishedAt?: string | null;
   version: string;
   versions: BotVersion[];
   metrics: BotMetrics;
@@ -104,6 +109,44 @@ export interface BotProposal {
   proposedBot: Partial<BotItem>;
   isConfirmed?: boolean;
   codeSnippet?: string;
+}
+
+// --- delivery builds ------------------------------------------------------
+
+/** One durable step of a `BuildBotWorkflow`, in `docs/api-contract.md` order. */
+export interface BuildCheckpoint {
+  step:
+    | 'spec'
+    | 'codegen'
+    | 'validate'
+    | 'docker_build'
+    | 'sandbox_test'
+    | 'publish'
+    | 'run_container'
+    | 'stop_container';
+  status: 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  output?: Record<string, unknown>;
+  error?: { message?: string; reason?: string; details?: unknown } | null;
+}
+
+export interface BuildState {
+  buildId: string;
+  botId: string;
+  botVersionId: string;
+  status: 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  phase?: 'dev' | 'prod';
+  checkpoints: BuildCheckpoint[];
+  createdAt: string;
+}
+
+export interface PaymentCheckout {
+  paymentId: string;
+  botId: string;
+  amount: number;
+  status: 'pending' | 'paid' | 'failed';
+  authority?: string | null;
+  redirectUrl?: string;
+  failure?: { message?: string } | null;
 }
 
 /**

@@ -19,7 +19,14 @@ export type StageId =
   | 'actions'
   | 'variables'
   | 'preparing'
-  | 'testing';
+  | 'testing'
+  // Delivery-build stages (the durable BuildBotWorkflow steps). They never mix with the run-event
+  // stages on the same list: a run shows agent stages, a build shows these.
+  | 'codegen'
+  | 'validating'
+  | 'imaging'
+  | 'sandbox'
+  | 'launching';
 
 export type StageStatus = 'running' | 'done' | 'failed';
 
@@ -40,7 +47,39 @@ const STAGE_LABEL: Record<StageId, keyof Translations> = {
   variables: 'progressVariables',
   preparing: 'progressPreparing',
   testing: 'progressTesting',
+  codegen: 'progressCodegen',
+  validating: 'progressValidating',
+  imaging: 'progressImaging',
+  sandbox: 'progressSandbox',
+  launching: 'progressLaunching',
 };
+
+/** Which delivery-build stage a BuildBotWorkflow checkpoint belongs to. */
+export function stageForBuildStep(step: string): StageId | null {
+  switch (step) {
+    case 'spec':
+      return null; // trivial, not user-visible activity
+    case 'codegen':
+      return 'codegen';
+    case 'validate':
+      return 'validating';
+    case 'docker_build':
+      return 'imaging';
+    case 'sandbox_test':
+      return 'sandbox';
+    case 'publish':
+    case 'run_container':
+    case 'stop_container':
+      return 'launching';
+    default:
+      return null;
+  }
+}
+
+/** The localised wording for a stage, exposed for build-checkpoint mapping. */
+export function stageTranslationKey(id: StageId): keyof Translations {
+  return STAGE_LABEL[id];
+}
 
 /**
  * Which activity a tool belongs to.

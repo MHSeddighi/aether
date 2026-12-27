@@ -23,15 +23,18 @@ import {
   Trash2,
   Paperclip,
   FileText,
-  MessageSquare,
+  Rocket,
   CheckCircle2,
   AlertCircle,
   History,
 } from 'lucide-react';
 import { BotItem, BotType, RunRecord, RunStatus } from '../../types/agent';
+import { stageForBuildStep, stageTranslationKey, type StageId } from '../chat/stages';
+
 import { M3Switch } from '../ui/M3Switch';
 import { TechLoadingAnimation } from '../ui/TechLoadingAnimation';
-import { runsApi } from '../../lib/api';
+import { ApiError, botsApi, buildsApi, paymentsApi, runsApi } from '../../lib/api';
+import type { BuildCheckpoint } from '../../types/agent';
 
 const EMOJI_CATEGORIES = [
   { id: 'robots', label: 'AI & Tech', emojis: ['🤖', '⚡', '🧠', '🔬', '🛸', '🛰️', '💻', '⚙️', '🔋', '📡', '👾', '🕹️'] },
@@ -75,15 +78,15 @@ const NO_BOT: BotItem = {
  * The view comes from the route, never from local state, so deep links, the
  * browser's back button and every in-app shortcut agree on what is on screen.
  */
-type StudioTab = 'chat' | 'build' | 'configure';
+type StudioTab = 'configure' | 'delivery';
 
 const RUN_STATUS_STYLE: Record<RunStatus, string> = {
   queued: 'bg-[var(--md-sys-color-surface-container-highest)] text-[var(--md-sys-color-on-surface-variant)]',
-  running: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
-  succeeded: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-  failed: 'bg-red-500/15 text-red-600 dark:text-red-400',
+  running: 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]',
+  succeeded: 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]',
+  failed: 'bg-[var(--md-sys-color-error-container)] text-[var(--md-sys-color-on-error-container)]',
   cancelled: 'bg-[var(--md-sys-color-surface-container-highest)] text-[var(--md-sys-color-on-surface-variant)]',
-  timed_out: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+  timed_out: 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)]',
 };
 
 export const BotsWorkspace: React.FC<{ view: 'list' | 'overview' | 'studio' }> = ({ view }) => {
@@ -131,6 +134,16 @@ export const BotsWorkspace: React.FC<{ view: 'list' | 'overview' | 'studio' }> =
   const [draftMaxTokens, setDraftMaxTokens] = useState(currentBot?.maxOutputTokens ?? 2048);
   const [draftToolIds, setDraftToolIds] = useState<string[]>(currentBot?.toolIds || []);
   const [draftKnowledgeIds, setDraftKnowledgeIds] = useState<string[]>(currentBot?.knowledgeIds || []);
+
+  // --- Delivery tab state (platform, token, dev build, publish) -------------
+  const [deliveryPlatform, setDeliveryPlatform] = useState(currentBot?.platform ?? '');
+  const [deliveryToken, setDeliveryToken] = useState('');
+  const [deliverySaved, setDeliverySaved] = useState(false);
+  const [delivering, setDelivering] = useState(false);
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
+  const [deliverProgress, setDeliverProgress] = useState<
+    { label: string; status: 'running' | 'done' | 'failed' }[]
+  >([]);
   const [draftDeterministicRules, setDraftDeterministicRules] = useState<{ trigger: string; response: string }[]>(
     currentBot?.deterministicRules || [
       { trigger: 'ping', response: 'pong!' },
@@ -145,7 +158,7 @@ export const BotsWorkspace: React.FC<{ view: 'list' | 'overview' | 'studio' }> =
   const [selectedEmojiCategory, setSelectedEmojiCategory] = useState<string>('robots');
 
   // Studio tabs & inputs
-  const [studioTab, setStudioTab] = useState<StudioTab>('chat');
+  const [studioTab, setStudioTab] = useState<StudioTab>('configure');
   const [simInput, setSimInput] = useState('');
   const [agentEditInput, setAgentEditInput] = useState('');
   const [agentAttachments, setAgentAttachments] = useState<{ name: string; sizeFormatted: string }[]>([]);
@@ -175,6 +188,8 @@ export const BotsWorkspace: React.FC<{ view: 'list' | 'overview' | 'studio' }> =
           { trigger: 'help', response: 'Available commands: ping, status, help' },
         ]
       );
+      setDeliveryPlatform(currentBot.platform ?? '');
+      setDeliveryError(null);
     }
   }, [currentBot?.id]);
 
@@ -206,13 +221,9 @@ export const BotsWorkspace: React.FC<{ view: 'list' | 'overview' | 'studio' }> =
   const goToBot = useCallback(
     (bot: BotItem, target: 'overview' | 'studio') => {
       selectBot(bot.id);
-      if (target === 'studio') {
-        setStudioTab('chat');
-        resetBotSimulation(bot);
-      }
       void navigate({ to: `/bots/$botId/${target}`, params: { botId: bot.id } });
     },
-    [navigate, resetBotSimulation, selectBot]
+    [navigate, selectBot]
   );
 
   const goToList = () => void navigate({ to: '/bots' });
@@ -260,6 +271,75 @@ export const BotsWorkspace: React.FC<{ view: 'list' | 'overview' | 'studio' }> =
     agentRefineBot(currentBot.id, finalPrompt);
     setAgentEditInput('');
     setAgentAttachments([]);
+  };
+
+  // --- Delivery: connect platform/token, rebuild (dev), publish (paid) ------
+
+  const handleSaveDelivery = async () => {
+    if (!currentBot?.id || !deliveryPlatform) return;
+    setDeliveryError(null);
+    try {
+      await botsApi.update(currentBot.id, {
+        platform: deliveryPlatform as 'telegram' | 'bale',
+        ...(deliveryToken.trim() ? { bot_token: deliveryToken.trim() } : {}),
+      });
+      setDeliveryToken('');
+      setDeliverySaved(true);
+      setTimeout(() => setDeliverySaved(false), 2000);
+    } catch (e) {
+      setDeliveryError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  /** One dev build, driven from its durable checkpoints. A rebuild replaces the running bot. */
+  const handleBuildAndRun = async () => {
+    if (!currentBot?.id || delivering) return;
+    setDelivering(true);
+    setDeliveryError(null);
+    try {
+      const { buildId } = await buildsApi.startDev(currentBot.id);
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        const build = await buildsApi.get(buildId);
+        setDeliverProgress(
+          build.checkpoints
+            .filter((c) => stageForBuildStep(c.step))
+            .map((c) => ({
+              label: String(t[stageTranslationKey(stageForBuildStep(c.step) as StageId)]),
+              status:
+                c.status === 'succeeded' ? 'done' : c.status === 'failed' ? 'failed' : 'running',
+            }))
+        );
+        if (build.status === 'failed') {
+          const failure = build.checkpoints.find((c) => c.status === 'failed');
+          setDeliveryError(failure?.error?.message ?? 'Build failed');
+        }
+        if (build.status !== 'pending' && build.status !== 'running') break;
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setDeliveryError(e.message);
+      } else {
+        setDeliveryError(e instanceof Error ? e.message : String(e));
+      }
+    } finally {
+      setDelivering(false);
+    }
+  };
+
+  /** The paid flow: one checkout redirect; settlement verifies on return via the callback route. */
+  const handlePublish = async () => {
+    if (!currentBot?.id || delivering) return;
+    setDeliveryError(null);
+    try {
+      const checkout = await paymentsApi.checkout(currentBot.id);
+      const redirectUrl =
+        checkout.redirectUrl ??
+        `${window.location.origin}/publish/callback?payment_id=${checkout.paymentId}`;
+      window.location.assign(redirectUrl);
+    } catch (e) {
+      setDeliveryError(e instanceof Error ? e.message : String(e));
+    }
   };
 
   const autoGrowAgent = (el: HTMLTextAreaElement | null) => {
@@ -414,7 +494,7 @@ console.log(response.text);`;
       <button
         type="button"
         onClick={goToList}
-        className="h-9 px-2 rounded-lg hover:bg-[var(--md-sys-color-surface-container)] text-xs text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)] font-medium flex items-center gap-1 transition-colors shrink-0"
+        className="h-9 px-2 rounded-lg hover:bg-[var(--md-sys-color-state-hover)] text-[length:var(--md-sys-typescale-label-md)] text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)] font-medium flex items-center gap-1 transition-colors shrink-0"
         title={t.allBots}
       >
         {isRTL ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
@@ -431,14 +511,9 @@ console.log(response.text);`;
         >
           {renderBotIcon(currentBot)}
         </button>
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-xs font-semibold text-[var(--md-sys-color-on-surface)] truncate max-w-[110px] md:max-w-[220px]">
-            {botDisplayName}
-          </span>
-          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface-variant)] shrink-0">
-            v{currentBot.version}
-          </span>
-        </div>
+        <span className="text-[length:var(--md-sys-typescale-title-sm)] font-semibold text-[var(--md-sys-color-on-surface)] truncate max-w-[110px] md:max-w-[220px]">
+          {botDisplayName}
+        </span>
       </div>
 
       {/* View switcher — Overview and Studio are peers, so the switch is always visible. */}
@@ -454,9 +529,9 @@ console.log(response.text);`;
             role="tab"
             aria-selected={current === v}
             onClick={() => goToBot(currentBot, v)}
-            className={`h-7 px-2.5 md:px-3 rounded-md text-[11px] font-semibold transition-colors flex items-center gap-1.5 ${
+            className={`h-7 px-2.5 md:px-3 rounded-md text-[length:var(--md-sys-typescale-label-sm)] font-medium transition-colors flex items-center gap-1.5 ${
               current === v
-                ? 'bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)] shadow-xs'
+                ? 'bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)] shadow-sm'
                 : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
             }`}
             data-testid={`bot-view-${v}`}
@@ -469,16 +544,13 @@ console.log(response.text);`;
 
       <div className="flex-1" />
 
-      {/* Status */}
+      {/* Status — the switch alone carries enabled/disabled; the label reestate was chrome. */}
       <div className="flex items-center shrink-0">
         <M3Switch
           checked={currentBot.enabled}
           onChange={() => toggleBotEnabled(currentBot.id)}
           ariaLabel="Toggle active status"
         />
-        <span className="hidden lg:inline ms-1.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-          {currentBot.enabled ? t.published : t.unpublished}
-        </span>
       </div>
 
       {/* One primary action per view: develop from Overview, persist from Studio. */}
@@ -486,7 +558,7 @@ console.log(response.text);`;
         <button
           type="button"
           onClick={() => goToBot(currentBot, 'studio')}
-          className="h-9 px-3.5 rounded-lg bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] font-semibold text-xs flex items-center gap-1.5 hover:opacity-90 transition-opacity shrink-0"
+          className="h-9 px-3.5 rounded-lg bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] font-semibold text-[length:var(--md-sys-typescale-label-sm)] flex items-center gap-1.5 hover:opacity-90 transition-opacity shrink-0"
           data-testid="open-studio"
         >
           <Sparkles className="w-3.5 h-3.5" />
@@ -496,7 +568,7 @@ console.log(response.text);`;
         <button
           type="button"
           onClick={handleSavePlaygroundConfig}
-          className="h-9 px-3.5 rounded-lg bg-[var(--md-sys-color-surface-container-highest)] text-[var(--md-sys-color-on-surface)] font-semibold text-xs hover:bg-[var(--md-sys-color-surface-container-high)] transition-colors flex items-center gap-1.5 shrink-0"
+          className="h-9 px-3.5 rounded-lg bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] font-semibold text-[length:var(--md-sys-typescale-label-sm)] flex items-center gap-1.5 hover:opacity-90 transition-opacity shrink-0"
           data-testid="save-changes"
         >
           {saveSuccess ? <Check className="w-3.5 h-3.5" /> : null}
@@ -518,7 +590,7 @@ console.log(response.text);`;
       {messages.map((msg) => (
         <div
           key={msg.id}
-          className={`flex gap-3 text-xs md:text-sm ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
+          className={`flex gap-3 text-[length:var(--md-sys-typescale-body-sm)] ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
           data-testid={msg.sender === 'user' ? 'message-user' : 'message-bot'}
         >
           {msg.sender === 'bot' && (
@@ -528,10 +600,10 @@ console.log(response.text);`;
           )}
           <div
             data-testid="message-content"
-            className={`p-3.5 rounded-xl max-w-xl leading-relaxed whitespace-pre-line ${
+            className={`max-w-2xl px-3.5 py-2.5 rounded-xl leading-relaxed whitespace-pre-line ${
               msg.sender === 'user'
-                ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] rounded-br-xs font-medium'
-                : 'bg-[var(--md-sys-color-surface-container)] text-[var(--md-sys-color-on-surface)] rounded-bl-xs'
+                ? 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] rounded-ee-sm font-medium'
+                : 'bg-[var(--md-sys-color-surface-container)] text-[var(--md-sys-color-on-surface)] rounded-ss-sm'
             }`}
             dir={isRTL ? 'rtl' : 'ltr'}
           >
@@ -964,7 +1036,7 @@ console.log(response.text);`;
       )}
 
       {/* =========================================================================
-         VIEW 3 — STUDIO: Playground | Build | Configure
+         VIEW 3 — STUDIO: details only (chat agents live in the builder conversation)
          ========================================================================= */}
       {view === 'studio' && (
         <div className="flex-1 flex flex-col h-full overflow-hidden" data-testid="bot-studio">
@@ -977,9 +1049,8 @@ console.log(response.text);`;
           >
             {(
               [
-                ['chat', <MessageSquare key="i" className="w-3.5 h-3.5" />, t.studioTabChat],
-                ['build', <Sparkles key="i" className="w-3.5 h-3.5" />, t.build],
                 ['configure', <SlidersHorizontal key="i" className="w-3.5 h-3.5" />, t.studioTabConfigure],
+                ['delivery', <Rocket key="i" className="w-3.5 h-3.5" />, t.studioTabDelivery],
               ] as const
             ).map(([id, icon, label]) => (
               <button
@@ -988,10 +1059,10 @@ console.log(response.text);`;
                 role="tab"
                 aria-selected={studioTab === id}
                 onClick={() => setStudioTab(id)}
-                className={`h-11 px-0 text-xs font-medium flex items-center gap-1.5 border-b-2 whitespace-nowrap transition-colors ${
+                className={`relative h-11 px-1 text-[length:var(--md-sys-typescale-label-md)] flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                   studioTab === id
-                    ? 'border-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-surface)] font-semibold'
-                    : 'border-transparent text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
+                    ? 'text-[var(--md-sys-color-primary)] font-semibold after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-t-full after:bg-[var(--md-sys-color-primary)]'
+                    : 'text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]'
                 }`}
                 data-testid={`studio-tab-${id}`}
               >
@@ -1002,159 +1073,6 @@ console.log(response.text);`;
           </nav>
 
           <div className="flex-1 flex flex-col overflow-hidden bg-[var(--md-sys-color-surface)]">
-            {/* TAB 1 — PLAYGROUND: talk to the bot exactly as an end user would */}
-            {studioTab === 'chat' && (
-              <div className="flex-1 flex flex-col h-full overflow-hidden" data-testid="studio-playground">
-                <p className="px-4 md:px-6 pt-3 text-[11px] text-[var(--md-sys-color-on-surface-variant)] shrink-0">
-                  {t.playgroundHint}
-                </p>
-
-                {renderMessageFeed(botSimulationMessages, t.playgroundHint)}
-
-                <div className="p-3 md:p-4 border-t border-[var(--md-sys-color-outline-variant)] shrink-0">
-                  <form onSubmit={handleRunSimulation} className="mx-auto max-w-3xl">
-                    <div className="rounded-2xl bg-[var(--md-sys-color-surface-container)] flex items-end gap-2 p-2">
-                      <textarea
-                        rows={1}
-                        value={simInput}
-                        onChange={(e) => {
-                          setSimInput(e.target.value);
-                          autoGrowAgent(e.target);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault();
-                            handleRunSimulation(e);
-                          }
-                        }}
-                        placeholder={isSimpleBot ? (isRTL ? 'کلمه کلیدی (مثلاً ping)...' : 'Type keyword (e.g. ping)...') : t.testPromptPlaceholder}
-                        className="flex-1 px-2 py-2 bg-transparent text-xs text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-on-surface-variant)] outline-none focus:outline-none focus-visible:outline-none resize-none leading-relaxed max-h-[200px] overflow-y-auto"
-                        dir={isRTL ? 'rtl' : 'ltr'}
-                        data-testid="playground-input"
-                      />
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={clearBotSimulation}
-                          className="w-8 h-8 rounded-lg text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-high)] transition-colors flex items-center justify-center"
-                          title={t.clearChat}
-                        >
-                          <RotateCcw className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={!simInput.trim()}
-                          className="w-8 h-8 rounded-lg bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:opacity-90 disabled:opacity-40 transition-opacity flex items-center justify-center"
-                          title={t.send}
-                          data-testid="playground-send"
-                        >
-                          <ArrowUp className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </form>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 2 — BUILD: architecture agent that refines the bot */}
-            {studioTab === 'build' && (
-              <div className="flex-1 flex flex-col h-full overflow-hidden" data-testid="studio-build">
-                {renderMessageFeed(agentEditMessages, t.botBuildingPlaceholder)}
-
-                {isAgentEditing && (
-                  <div className="px-4 md:px-6 pb-2 flex items-center gap-2.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                    <TechLoadingAnimation variant="circular" size="sm" />
-                    <span>{isRTL ? 'در حال ساخت قوانین بات...' : 'Synthesizing bot rules and architecture...'}</span>
-                  </div>
-                )}
-
-                <div className="p-3 md:p-4 border-t border-[var(--md-sys-color-outline-variant)] shrink-0">
-                  <form onSubmit={handleAgentEditSubmit} className="mx-auto max-w-3xl">
-                    <div className="rounded-2xl bg-[var(--md-sys-color-surface-container)]">
-                      <textarea
-                        rows={1}
-                        value={agentEditInput}
-                        onChange={(e) => {
-                          setAgentEditInput(e.target.value);
-                          autoGrowAgent(e.target);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault();
-                            handleAgentEditSubmit(e);
-                          }
-                        }}
-                        placeholder={
-                          isSimpleBot
-                            ? (isRTL
-                                ? 'دستور جدید یا کلمه کلیدی را بنویسید (مثلاً: اضافه کردن قانون برای قیمت‌ها)...'
-                                : 'Describe rules to add or refine (e.g. Add pricing trigger, return $99)...')
-                            : t.botBuildingPlaceholder
-                        }
-                        className="w-full px-4 pt-3.5 pb-1 bg-transparent text-xs text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-on-surface-variant)] outline-none focus:outline-none focus-visible:outline-none resize-none leading-relaxed max-h-[200px] overflow-y-auto"
-                        dir={isRTL ? 'rtl' : 'ltr'}
-                        data-testid="build-input"
-                      />
-
-                      {agentAttachments.length > 0 && (
-                        <div className="px-4 pt-1 flex flex-wrap gap-1.5">
-                          {agentAttachments.map((att, idx) => (
-                            <span
-                              key={idx}
-                              className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--md-sys-color-surface-container-high)] text-[11px] text-[var(--md-sys-color-on-surface)]"
-                            >
-                              <FileText className="w-3 h-3 text-[var(--md-sys-color-on-surface-variant)]" />
-                              <span className="truncate max-w-[120px]">{att.name}</span>
-                              <button
-                                type="button"
-                                onClick={() => setAgentAttachments((prev) => prev.filter((_, i) => i !== idx))}
-                                className="text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]"
-                                title={t.clearChat}
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="flex items-center justify-between gap-1 px-2.5 py-2">
-                        <div className="flex items-center gap-0.5">
-                          <label
-                            className="w-8 h-8 rounded-lg cursor-pointer text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-high)] transition-colors flex items-center justify-center"
-                            title={t.attachFiles}
-                          >
-                            <Paperclip className="w-4 h-4" />
-                            <input type="file" className="hidden" onChange={handleAgentFileAttach} />
-                          </label>
-
-                          <button
-                            type="button"
-                            onClick={clearAgentEditChat}
-                            className="w-8 h-8 rounded-lg text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-high)] transition-colors flex items-center justify-center"
-                            title={t.clearChat}
-                          >
-                            <RotateCcw className="w-4 h-4" />
-                          </button>
-                        </div>
-
-                        <button
-                          type="submit"
-                          disabled={(!agentEditInput.trim() && agentAttachments.length === 0) || isAgentEditing}
-                          className="w-8 h-8 rounded-lg bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:opacity-90 disabled:opacity-40 transition-opacity flex items-center justify-center shrink-0"
-                          title={t.send}
-                          data-testid="build-send"
-                        >
-                          <ArrowUp className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </form>
-                </div>
-              </div>
-            )}
-
             {/* TAB 3 — CONFIGURE: only the settings the bot type actually uses */}
             {studioTab === 'configure' && (
               <div className="flex-1 overflow-y-auto p-4 md:p-6" data-testid="studio-configure">
@@ -1384,6 +1302,138 @@ console.log(response.text);`;
                       </section>
                     </>
                   )}
+                </div>
+              </div>
+            )}
+            {/* TAB 2 — DELIVERY: connect a messenger, rebuild the running bot, publish */}
+            {studioTab === 'delivery' && (
+              <div className="flex-1 overflow-y-auto p-4 md:p-6" data-testid="studio-delivery">
+                <div className="max-w-3xl mx-auto space-y-4">
+                  <section className="p-4 rounded-lg bg-[var(--md-sys-color-surface-container-low)] space-y-4">
+                    <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--md-sys-color-outline-variant)]">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-emerald-500/15 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                          <Rocket className="w-4 h-4" />
+                        </div>
+                        <h3 className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
+                          {t.deliveryTitle}
+                        </h3>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                          deliveryPlatform
+                            ? 'border-[var(--md-sys-color-outline-variant)] text-[var(--md-sys-color-on-surface)]'
+                            : 'border-dashed border-[var(--md-sys-color-outline)] text-[var(--md-sys-color-on-surface-variant)]'
+                        }`}
+                        data-testid="delivery-phase"
+                      >
+                        {(currentBot?.phase ?? 'dev') === 'prod' ? t.phaseProdLabel : t.phaseDevLabel}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+                      {t.deliveryHint}
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                          {t.platformLabel}
+                        </label>
+                        <select
+                          value={deliveryPlatform}
+                          onChange={(e) => setDeliveryPlatform(e.target.value)}
+                          className="w-full h-9 px-2 rounded-lg bg-[var(--md-sys-color-surface-container)] text-xs text-[var(--md-sys-color-on-surface)] focus:outline-none"
+                          data-testid="delivery-platform"
+                        >
+                          <option value="">—</option>
+                          <option value="telegram">Telegram</option>
+                          <option value="bale">Bale</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                          {t.botTokenLabel}
+                        </label>
+                        <input
+                          type="password"
+                          value={deliveryToken}
+                          onChange={(e) => setDeliveryToken(e.target.value)}
+                          placeholder={currentBot?.platform ? '••••••••' : ''}
+                          className="w-full h-9 px-3 rounded-lg bg-[var(--md-sys-color-surface-container-highest)] text-xs text-[var(--md-sys-color-on-surface)] focus:outline-none font-mono"
+                          dir="ltr"
+                          data-testid="delivery-token"
+                        />
+                      </div>
+                    </div>
+
+                    {deliveryError && (
+                      <p
+                        className="p-2.5 rounded-lg bg-[var(--md-sys-color-error-container)] text-[11px] text-[var(--md-sys-color-on-error-container)]"
+                        data-testid="delivery-error"
+                      >
+                        {deliveryError}
+                      </p>
+                    )}
+
+                    {deliverProgress.length > 0 && (
+                      <ul className="space-y-1.5" data-testid="delivery-progress">
+                        {deliverProgress.map((step, i) => (
+                          <li key={i} className="flex items-center gap-2 text-[11px]">
+                            {step.status === 'done' ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--md-sys-color-primary)] shrink-0" />
+                            ) : step.status === 'failed' ? (
+                              <AlertCircle className="w-3.5 h-3.5 text-[var(--md-sys-color-error)] shrink-0" />
+                            ) : (
+                              <TechLoadingAnimation variant="circular" size="sm" />
+                            )}
+                            <span
+                              className={
+                                step.status === 'failed'
+                                  ? 'text-[var(--md-sys-color-error)]'
+                                  : 'text-[var(--md-sys-color-on-surface)]'
+                              }
+                            >
+                              {step.label}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleSaveDelivery}
+                        disabled={!deliveryPlatform || delivering}
+                        className="h-9 px-3.5 rounded-lg bg-[var(--md-sys-color-surface-container-highest)] text-xs font-semibold text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-high)] disabled:opacity-40 transition-colors flex items-center gap-1.5"
+                        data-testid="delivery-save"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{deliverySaved ? t.tokenSaved : t.save}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleBuildAndRun}
+                        disabled={!deliveryPlatform || delivering}
+                        className="h-9 px-3.5 rounded-lg bg-[var(--md-sys-color-surface-container-highest)] text-xs font-semibold text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-high)] disabled:opacity-40 transition-colors flex items-center gap-1.5"
+                        data-testid="delivery-build"
+                      >
+                        {delivering ? <TechLoadingAnimation variant="circular" size="sm" /> : <Rocket className="w-3.5 h-3.5" />}
+                        <span>{t.rebuildAndRun}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handlePublish}
+                        disabled={!deliveryPlatform || (currentBot?.phase ?? 'dev') === 'prod'}
+                        className="h-9 px-4 rounded-lg bg-[var(--md-sys-color-primary)] text-xs font-semibold text-[var(--md-sys-color-on-primary)] hover:opacity-90 disabled:opacity-40 transition-opacity flex items-center gap-1.5 shadow-sm"
+                        data-testid="delivery-publish"
+                      >
+                        <Rocket className="w-3.5 h-3.5" />
+                        <span>{t.publish}</span>
+                      </button>
+                    </div>
+                  </section>
                 </div>
               </div>
             )}

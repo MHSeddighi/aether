@@ -56,16 +56,16 @@ export const BotArtifact: React.FC<{
       data-testid="bot-artifact"
     >
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-        <span className="text-[14px] font-medium text-[var(--md-sys-color-on-surface)]">{bot.name}</span>
+        <span className="text-[length:var(--md-sys-typescale-body-md)] font-medium text-[var(--md-sys-color-on-surface)]">{bot.name}</span>
         {/* The dot carries the status; the word beside it means it is never colour-only. */}
-        <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+        <span className="inline-flex items-center gap-1.5 text-[length:var(--md-sys-typescale-label-sm)] text-[var(--md-sys-color-on-surface-variant)]">
           <span className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[status]}`} aria-hidden="true" />
           {t[STATUS_LABEL[status]]}
         </span>
       </div>
 
       {parts.length > 0 && (
-        <p className="mt-0.5 text-[12px] text-[var(--md-sys-color-on-surface-variant)]">{parts.join(' · ')}</p>
+        <p className="mt-0.5 text-[length:var(--md-sys-typescale-body-sm)] text-[var(--md-sys-color-on-surface-variant)]">{parts.join(' · ')}</p>
       )}
 
       <div className="mt-1 flex items-center gap-1">
@@ -73,7 +73,7 @@ export const BotArtifact: React.FC<{
           type="button"
           onClick={onOpenPreview}
           data-testid="preview-bot"
-          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-[var(--md-sys-color-primary)] transition-colors hover:bg-[var(--md-sys-color-state-hover)]"
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[length:var(--md-sys-typescale-label-md)] font-medium text-[var(--md-sys-color-primary)] transition-colors duration-150 hover:bg-[var(--md-sys-color-state-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)] focus-visible:ring-offset-2"
         >
           <Play size={13} />
           {isPreviewOpen ? t.expandPreview : t.previewBot}

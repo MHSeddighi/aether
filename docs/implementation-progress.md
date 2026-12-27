@@ -291,3 +291,65 @@ E2E against the running stack: **18/18 checks pass**.
 - The studio playground now starts a real run; unsaved editor changes are not yet run (runs use the
   saved version).
 - Static typechecker still not configured for the backend (see session 4).
+
+---
+
+## Session 8 — 2026-10-20 (State 11/12/13 — delivery containers, bridge codegen, payments)
+
+### Current state
+Backend: the full build pipeline now produces a *running bot*, not just an image. Frontend data
+layer wired; chat shows build progress; publish flow points at Zarinpal. Still open: studio
+details-only rewrite with platform/token fields, composer bot-attachment UI, `/publish/callback`
+route, live E2E of a container launch.
+
+### Backend (complete, unit-tested)
+- **Workflow** (`app/workflows/build_bot.py`): new steps `run_container` → `stop_container` after
+  `publish`. Dev builds keep the workflow alive via durable `workflow.sleep(TTL)` then stop the
+  container — the build only reports `succeeded` after the temporary container is gone, so the TTL
+  survives worker restarts. On cancel the workflow stops its own dev container (cleanup fallback).
+- **Codegen** (`app/activities/build.py`): generated entrypoint is now a real **connector bridge** —
+  long-polls `getUpdates` on Telegram (`api.telegram.org`) or Bale (`tapi.bale.ai`), answers
+  deterministic rules locally, forwards everything else via `POST {API_BASE}/connector/runs` and
+  polls `GET /connector/runs/{id}` with the connector JWT. `--smoke` prints "bot ready" and exits 0
+  for the sandbox test. Secrets (bot token, connector token) travel **only** as container env vars
+  (`BRIDGE_BOT_TOKEN`, `BRIDGE_API_TOKEN`, `BRIDGE_API_BASE`), never in code.
+- **New activities**: `start_bot_container` (replaces the bot's previous container by label, dev =
+  `--rm` + bridge network + host-gateway, prod = `--restart unless-stopped`), `stop_bot_container`
+  (idempotent).
+- **Payments** (Zarinpal sandbox default): `payments` table (migration `0004_platform_payments`),
+  `PaymentRepository`, `ZarinpalClient` (`pg/v4/payment/request|verify`, StartPay redirect URL),
+  `PaymentService` (create checkout before gateway call; verify idempotent — codes 100/101 both
+  settle; failure recorded on the row). Routes: `POST /payments`, `POST /payments/{id}/verify`.
+  Callback URL carries `?payment_id=`.
+- **Publish gate**: `POST /bots/{bot_id}/publish` requires a `paid` payment row, then starts the
+  prod build. `publish_artifact` stamps `BotRow.phase='prod'` + `published_at`.
+- **Connector routes**: `POST|GET /connector/runs[/{id}]`, auth = connector JWT (`type=connector`,
+  claims `workspace_id`+`bot_id`, per-bot scoping enforced in `RunService.get_connector_run`).
+- **BuildService**: snapshots bot name/platform/token/rules/resolved instructions + freshly minted
+  connector token into `BuildSpec` at start; refuses dev builds without platform+token (409).
+- **Interlock fixes**: Docker CLI (`docker.io`) added to `backend/Dockerfile`;
+  `/var/run/docker.sock` mounted into `worker-build` in compose (the original root cause).
+  `_docker()` default timeout; label filter args bug; `Index("ix_payments_authority", "authority")`.
+
+### Frontend (data layer + chat progress; studio rewrite pending)
+- `lib/api.ts`: `buildsApi` (get/cancel/startDev), `paymentsApi` (checkout/verify/publish), snake→
+  camel normalisation of build payloads. `types/agent.ts`: `BuildState`/`BuildCheckpoint`/`PaymentCheckout`;
+  `BotItem.platform/phase/publishedAt`.
+- `stages.ts`: new StageIds `codegen|validating|imaging|sandbox|launching` +
+  `stageForBuildStep()` mapping checkpoints → stages (+ fa/en labels).
+- `WorkspaceContext`: `runDeliveryBuild` polls checkpoints (2.5 s) and renders them as the same
+  per-turn activity list; auto-starts a dev build after a proposal is applied in a `bot-building`
+  conversation; 409 from a missing platform becomes a chat hint. `publishArtifact` is the real
+  checkout → `redirectUrl` flow.
+
+### Verification
+- `uv run pytest -q`: **521 passed, 27 skipped**, only 2 pre-existing environmental failures
+  (auth-401 tests need a Temporal server on localhost:7233; verified pre-existing at HEAD).
+- `uv run ruff check app` clean; `tsc --noEmit` clean.
+
+### Next steps
+1. Studio → details-only (remove chat agents/tabs): platform+token settings, build progress,
+   publish button (checkout → gateway → `/publish/callback` verify → prod build).
+2. Composer "+" menu: attach an existing bot (binds conversation via `question`-style entry).
+3. `web` route `/publish/callback` → calls `paymentsApi.verify(payment_id)`.
+4. Live E2E: stack up, run a build, watch the dev container start on the host, message a real bot.

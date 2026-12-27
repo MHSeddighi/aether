@@ -86,6 +86,9 @@ services:
       - ./app:/app/app
       # The Docker build context and artifacts live on the data volume too.
       - data:/data
+      # Building and running bot containers happens ON THE HOST's Docker daemon through this socket;
+      # without it `docker build` inside the worker cannot see any engine (State 12 root cause).
+      - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       - temporal
 

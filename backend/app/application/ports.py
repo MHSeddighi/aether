@@ -164,6 +164,39 @@ class BuildStarter(Protocol):
 
 
 @runtime_checkable
+class PaymentRepositoryPort(Protocol):
+    """Zarinpal checkout records for the publish flow.
+
+    Statuses: `pending` (user redirected to the gateway), `paid` (verify succeeded), `failed`
+    (verify returned an error; `failure` holds the gateway's message).
+    """
+
+    async def add(self, payment: dict) -> dict: ...
+
+    async def get(self, payment_id: str, workspace_id: str) -> dict | None: ...
+
+    async def latest_settled_for_bot(self, bot_id: str, workspace_id: str) -> dict | None: ...
+
+    async def mark_result(
+        self,
+        payment_id: str,
+        *,
+        status: str,
+        ref_id: str | None = None,
+        failure: dict | None = None,
+    ) -> dict | None: ...
+
+
+@runtime_checkable
+class ZarinpalGateway(Protocol):
+    """The payment gateway boundary (Rule 38: infrastructure behind a port, testable)."""
+
+    async def request(self, *, amount_toman: int, callback_url: str, description: str) -> dict: ...
+
+    async def verify(self, *, authority: str, amount_toman: int) -> dict: ...
+
+
+@runtime_checkable
 class KnowledgeStarter(Protocol):
     """Starts durable knowledge indexing (Temporal-backed in production)."""
 

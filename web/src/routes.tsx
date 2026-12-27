@@ -21,6 +21,7 @@ import {
   Outlet,
   Link,
   redirect,
+  useSearch,
   type ErrorComponentProps,
 } from '@tanstack/react-router';
 import { WorkspaceProvider } from './context/WorkspaceContext';
@@ -30,6 +31,7 @@ import { AppShell } from './components/layout/AppShell';
 import { AuthWorkspace } from './components/auth/AuthWorkspace';
 import { ChatWorkspace } from './components/chat/ChatWorkspace';
 import { BotsWorkspace } from './components/bots/BotsWorkspace';
+import { PublishCallbackPage } from './components/publish/PublishCallback';
 import { SettingsWorkspace } from './components/settings/SettingsWorkspace';
 import { ComingSoonWorkspace } from './components/layout/ComingSoonWorkspace';
 
@@ -158,9 +160,28 @@ const settingsRoute = createRoute({
   component: SettingsWorkspace,
 });
 
+/**
+ * The Zarinpal callback: root-level (outside the app shell) because the user arrives here straight
+ * from the gateway. Verifies immediately; the page redirects to the studio once settled.
+ */
+const publishCallbackRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/publish/callback',
+  component: function PublishCallbackRoute() {
+    const search = useSearch({ strict: false }) as { payment_id?: string };
+    return <PublishCallbackPage paymentId={search.payment_id} />;
+  },
+  errorComponent: RouteError,
+  validateSearch: (search: Record<string, unknown>): { payment_id?: string; bot_id?: string } => ({
+    payment_id: typeof search.payment_id === 'string' ? search.payment_id : undefined,
+    bot_id: typeof search.bot_id === 'string' ? search.bot_id : undefined,
+  }),
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   signupRoute,
+  publishCallbackRoute,
   appRoute.addChildren([
     indexRoute,
     chatRoute,

@@ -21,11 +21,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.errors import AuthenticationRequired
 from app.application.auth_service import AuthService
 from app.application.bot_service import BotService
-from app.application.build_service import BuildService
+from app.application.build_service import BuildService, PublishingBuildService
+from app.application.ports import ZarinpalGateway
 from app.application.conversation_service import ConversationService
 from app.application.event_stream import RunEventStream
 from app.application.knowledge_service import KnowledgeService, LocalBlobStore
 from app.application.model_service import ModelService
+from app.application.payment_service import PaymentService
 from app.application.run_service import RunService
 from app.application.tool_service import ToolService
 from app.domain.accounts import User
@@ -37,9 +39,11 @@ from app.infrastructure.database.repositories.bot_repository import BotRepositor
 from app.infrastructure.database.repositories.build_repository import BuildRepository
 from app.infrastructure.database.repositories.conversation_repository import ConversationRepository
 from app.infrastructure.database.repositories.knowledge_repository import KnowledgeRepository
+from app.infrastructure.database.repositories.payment_repository import PaymentRepository
 from app.infrastructure.database.repositories.run_repository import RunRepository
 from app.infrastructure.database.repositories.tool_repository import ToolRepository
 from app.infrastructure.models.gateway import build_catalog_for, default_model_config
+from app.infrastructure.payments.zarinpal import ZarinpalClient
 
 # --- infrastructure -----------------------------------------------------
 
@@ -249,6 +253,7 @@ async def get_build_service(
     settings: Annotated[Settings, Depends(get_settings)],
     builds: Annotated[BuildRepository, Depends(get_build_repository)],
     bots: Annotated[BotRepository, Depends(get_bot_repository)],
+    tokens: Annotated[TokenService, Depends(get_token_service)],
 ) -> BuildService:
     """Build the build use case with the process's Temporal-backed `BuildStarter`."""
     from app.infrastructure.temporal.build_starter import TemporalBuildStarter
@@ -259,7 +264,48 @@ async def get_build_service(
             await request.app.state.temporal.get(),
             task_queue=settings.temporal_build_task_queue,
         )
-    return BuildService(builds, BotService(bots), starter)
+    return BuildService(builds, BotService(bots), starter, tokens, settings)
+
+
+def get_payment_repository(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> PaymentRepository:
+    return PaymentRepository(session)
+
+
+def get_payment_gateway(
+    request: Request, settings: Annotated[Settings, Depends(get_settings)]
+) -> ZarinpalGateway:
+    """The gateway boundary; `app.state.payment_gateway` lets a test inject a fake (Rule 38)."""
+    from app.infrastructure.payments.zarinpal import gateway_from_settings
+
+    return getattr(request.app.state, "payment_gateway", None) or gateway_from_settings(settings)
+
+
+def get_payment_service(
+    settings: Annotated[Settings, Depends(get_settings)],
+    payments: Annotated[PaymentRepository, Depends(get_payment_repository)],
+    gateway: Annotated[ZarinpalGateway, Depends(get_payment_gateway)],
+) -> PaymentService:
+    return PaymentService(
+        payments,
+        gateway,
+        price_toman=settings.publish_price_toman,
+        app_public_url=settings.app_public_url,
+    )
+
+
+async def get_publish_service(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    builds: Annotated[BuildRepository, Depends(get_build_repository)],
+    bots: Annotated[BotRepository, Depends(get_bot_repository)],
+    tokens: Annotated[TokenService, Depends(get_token_service)],
+    payments: Annotated[PaymentRepository, Depends(get_payment_repository)],
+) -> PublishingBuildService:
+    """The paid publish path: the same build use case, gated on a settled payment (Rule 31)."""
+    build_service = await get_build_service(request, settings, builds, bots, tokens)
+    return build_service.post_publish(payments)
 
 
 def get_event_stream(
@@ -276,6 +322,8 @@ def get_event_stream(
 
 BotServiceDep = Annotated[BotService, Depends(get_bot_service)]
 BuildServiceDep = Annotated[BuildService, Depends(get_build_service)]
+PublishServiceDep = Annotated[PublishingBuildService, Depends(get_publish_service)]
+PaymentServiceDep = Annotated[PaymentService, Depends(get_payment_service)]
 ToolServiceDep = Annotated[ToolService, Depends(get_tool_service)]
 ConversationServiceDep = Annotated[ConversationService, Depends(get_conversation_service)]
 KnowledgeServiceDep = Annotated[KnowledgeService, Depends(get_knowledge_service)]

@@ -22,7 +22,7 @@ from app.infrastructure.logging_config import get_logger
 
 logger = get_logger(__name__)
 
-TokenType = Literal["access", "refresh"]
+TokenType = Literal["access", "refresh", "connector"]
 
 #: Only these algorithms are ever accepted, whatever the token says about itself.
 ALLOWED_ALGORITHMS = ("HS256",)
@@ -30,6 +30,7 @@ ALLOWED_ALGORITHMS = ("HS256",)
 CLAIM_SUBJECT = "sub"
 CLAIM_WORKSPACE = "workspace_id"
 CLAIM_TYPE = "type"
+CLAIM_BOT = "bot_id"
 CLAIM_ISSUED_AT = "iat"
 CLAIM_EXPIRES = "exp"
 CLAIM_JWT_ID = "jti"
@@ -70,6 +71,9 @@ class TokenClaims:
     user_id: str
     workspace_id: str
     token_type: TokenType
+    #: Connector tokens are workspace tokens scoped to one bot: they let a generated bot container
+    #: talk to the platform's run API for exactly that bot and nothing else.
+    bot_id: str | None = None
 
 
 class TokenService:
@@ -108,6 +112,30 @@ class TokenService:
         token = jwt.encode(payload, self._secret, algorithm=self._algorithm)
         return IssuedToken(token=token, expires_at=expires_at, token_type=token_type)
 
+    def issue_connector(self, workspace_id: str, bot_id: str, *, ttl_seconds: int) -> IssuedToken:
+        """A long-lived service credential for one generated bot container.
+
+        It carries no user: the container is an actor of the workspace restricted to its own bot,
+        which is why `verify` requires the bot claim for this type and the connector routes rely on
+        the claim's bot rather than on any user lookup.
+        """
+        from app.domain.ids import new_id
+
+        issued_at = datetime.now(UTC)
+        expires_at = issued_at + timedelta(seconds=ttl_seconds)
+        payload = {
+        CLAIM_SUBJECT: f"bot:{bot_id}",
+        CLAIM_WORKSPACE: workspace_id,
+        CLAIM_BOT: bot_id,
+        CLAIM_TYPE: "connector",
+        CLAIM_ISSUED_AT: int(issued_at.timestamp()),
+        CLAIM_EXPIRES: int(expires_at.timestamp()),
+        CLAIM_JWT_ID: new_id("jti"),
+        "iss": ISSUER,
+        }
+        token = jwt.encode(payload, self._secret, algorithm=self._algorithm)
+        return IssuedToken(token=token, expires_at=expires_at, token_type="connector")
+
     def verify(self, token: str, *, expected: TokenType | None = None) -> TokenClaims:
         """Decode and validate. Raises `TokenError` for every failure mode.
 
@@ -130,7 +158,7 @@ class TokenService:
             raise TokenError(f"invalid token: {exc}") from exc
 
         token_type = payload.get(CLAIM_TYPE)
-        if token_type not in ("access", "refresh"):
+        if token_type not in ("access", "refresh", "connector"):
             raise TokenError(f"unsupported token type {token_type!r}")
         if expected is not None and token_type != expected:
             raise TokenError(f"expected a {expected} token, got {token_type}")
@@ -142,4 +170,18 @@ class TokenService:
         if not isinstance(workspace_id, str) or not workspace_id:
             # Without this claim the API could not scope queries, so the token is useless.
             raise TokenError("token has no workspace")
-        return TokenClaims(user_id=subject, workspace_id=workspace_id, token_type=token_type)
+
+        bot_id = payload.get(CLAIM_BOT)
+        if token_type == "connector":
+            if not isinstance(bot_id, str) or not bot_id:
+                # A connector token without its bot scope could run every bot in the workspace and
+                # is therefore never accepted.
+                raise TokenError("connector token has no bot scope")
+        elif bot_id is not None:
+            raise TokenError("bot scope is only valid on connector tokens")
+        return TokenClaims(
+            user_id=subject,
+            workspace_id=workspace_id,
+            token_type=token_type,
+            bot_id=bot_id if isinstance(bot_id, str) else None,
+        )

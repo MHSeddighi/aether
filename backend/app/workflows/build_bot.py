@@ -11,7 +11,23 @@
     sandbox_test
       ↓ checkpoint 5
     publish
-      ↓ COMPLETE
+      ↓ checkpoint 6
+    run_container
+      ↓ checkpoint 7
+    [dev only] sleep(TTL) → stop_container
+      ↓ checkpoint 8
+    COMPLETE
+
+Two delivery phases:
+
+* **dev** — the container is temporary. On start it first removes this bot's previous dev
+  container, so each rebuild replaces the running bot immediately, and the workflow stays alive
+  after launch for the configured TTL (`dev_container_ttl_seconds`), then stops the container.
+  The build only reports `succeeded` once the temporary container has been stopped, which is what
+  makes the TTL durable: restarting the worker replays the sleep instead of orphaning a bot.
+* **prod** — the container is permanent (`--restart unless-stopped`), the workflow completes as
+  soon as it is running, and starting one requires a settled payment (checked before the build
+  ever starts — see `BuildService.publish`).
 
 Every expensive/irreversible transition has a durable state/checkpoint (Rule 31). The workflow
 never makes external calls directly; they are delegated to activities.
@@ -22,8 +38,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from temporalio import workflow
 from temporalio.common import RetryPolicy
 
@@ -39,6 +56,8 @@ class BuildStep(StrEnum):
     DOCKER_BUILD = "docker_build"
     SANDBOX_TEST = "sandbox_test"
     PUBLISH = "publish"
+    RUN_CONTAINER = "run_container"
+    STOP_CONTAINER = "stop_container"
 
 
 class BuildStatus(StrEnum):
@@ -50,7 +69,14 @@ class BuildStatus(StrEnum):
 
 
 class BuildSpec(BaseModel):
-    """Immutable input to the build, captured at the start."""
+    """Immutable input to the build, captured at the start (Rule 36).
+
+    Everything behavioural is snapshotted at request time, so an edit that lands while an image is
+    building can never leak into that image: the version id fixes the content, and
+    `load_build_spec` verifies the version still exists. The connector token is minted per build
+    and carried here so the container can authenticate — it is a credential, not configuration,
+    which is why it rides in the spec instead of the container's environment file.
+    """
 
     build_id: str
     workspace_id: str
@@ -59,6 +85,17 @@ class BuildSpec(BaseModel):
     specification: str = ""
     base_image: str = "python:3.12-slim"
 
+    # --- delivery ---
+    phase: Literal["dev", "prod"] = "dev"
+    platform: Literal["telegram", "bale"] | None = None
+    bot_token: str = ""
+    bot_name: str = ""
+    rules: list[dict] = Field(default_factory=list)
+    instructions: str = ""
+    connector_token: str = ""
+    api_base: str = ""
+    dev_ttl_seconds: int = 15 * 60
+
 
 @dataclass(frozen=True, slots=True)
 class BuildOutcome:
@@ -66,6 +103,7 @@ class BuildOutcome:
     status: str
     image_tag: str | None = None
     image_digest: str | None = None
+    container_id: str | None = None
 
 
 # Retry policies for each activity type.
@@ -105,7 +143,24 @@ PUBLISH_RETRY = RetryPolicy(
     maximum_interval=timedelta(seconds=60),
     maximum_attempts=3,
 )
+RUN_RETRY = RetryPolicy(
+    initial_interval=timedelta(seconds=2),
+    backoff_coefficient=2.0,
+    maximum_interval=timedelta(seconds=60),
+    maximum_attempts=2,
+)
+STOP_RETRY = RetryPolicy(
+    initial_interval=timedelta(seconds=1),
+    backoff_coefficient=2.0,
+    maximum_interval=timedelta(seconds=30),
+    maximum_attempts=5,
+)
 
+
+# Workflow-consumed domain types are imported through the pass-through so the sandbox sees them as
+# plain data classes; they never make external calls of their own.
+with workflow.unsafe.imports_passed_through():
+    from app.domain.failures import FailureReason, ValidationFailure
 
 # Activities are imported lazily to keep the workflow sandbox clean.
 with workflow.unsafe.imports_passed_through():
@@ -143,17 +198,53 @@ class BuildBotWorkflow:
 
             step = BuildStep.SANDBOX_TEST
             tested = await self._sandbox_test(spec, built)
+            if not tested["passed"]:
+                raise ValidationFailure(
+                    FailureReason.OUTPUT_SCHEMA,
+                    "the generated bot image failed its sandbox smoke test",
+                    details={"output": tested["output"]},
+                )
             await self._persist_checkpoint(spec["build_id"], BuildStep.SANDBOX_TEST, "succeeded", tested)
 
             step = BuildStep.PUBLISH
             published = await self._publish(spec, built)
             await self._persist_checkpoint(spec["build_id"], BuildStep.PUBLISH, "succeeded", published)
 
+            step = BuildStep.RUN_CONTAINER
+            container = await self._run_container(spec, published)
+            await self._persist_checkpoint(
+                spec["build_id"], BuildStep.RUN_CONTAINER, "succeeded", container
+            )
+
+            if spec["phase"] == "dev":
+                step = BuildStep.STOP_CONTAINER
+                # The TTL lives inside the workflow: the container stays up exactly `dev_ttl`
+                # seconds, then the stop activity removes it, and only then does the build finish.
+                # A worker restart replays the sleep, so the timer can never be lost (Rule 31).
+                await workflow.sleep(timedelta(seconds=int(spec["dev_ttl_seconds"])))
+                stopped = await self._stop_container(spec)
+                await self._persist_checkpoint(
+                    spec["build_id"], BuildStep.STOP_CONTAINER, "succeeded", stopped
+                )
+                container = {**container, **stopped}
+
         except Exception as exc:
             if is_cancellation(exc):
                 # `BuildService.cancel` writes the durable `cancelled` status before asking Temporal
                 # to stop (same split as runs), so the workflow side only logs and propagates.
                 workflow.logger.info("build cancelled", extra={"build_id": request.build_id})
+                # Cleanup fallback: external cancellations (a Temporal operator, a stack teardown)
+                # skip the API, so the workflow removes its own temporary container on the way out.
+                if request.phase == "dev":
+                    workflow.logger.info(
+                        "stopping dev container after cancel", extra={"build_id": request.build_id}
+                    )
+                    try:
+                        await self._stop_container(request.model_dump(mode="json"))
+                    except Exception:
+                        workflow.logger.warning(
+                            "could not stop dev container after cancel", extra={"build_id": request.build_id}
+                        )
                 raise
             failure = failure_from_exception(exc)
             await self._record_failure(request.build_id, step, failure.to_dict())
@@ -164,6 +255,7 @@ class BuildBotWorkflow:
             status="succeeded",
             image_tag=published["image_tag"],
             image_digest=published["image_digest"],
+            container_id=container.get("container_id"),
         )
 
     async def _load_spec(self, request: BuildSpec) -> dict:
@@ -220,6 +312,24 @@ class BuildBotWorkflow:
             start_to_close_timeout=timedelta(seconds=60),
             schedule_to_close_timeout=timedelta(seconds=180),
             retry_policy=PUBLISH_RETRY,
+        )
+
+    async def _run_container(self, spec: dict, published: dict) -> dict:
+        return await workflow.execute_activity(
+            build_activities.start_bot_container,
+            {"spec": spec, "built": published},
+            start_to_close_timeout=timedelta(minutes=5),
+            schedule_to_close_timeout=timedelta(minutes=10),
+            retry_policy=RUN_RETRY,
+        )
+
+    async def _stop_container(self, spec: dict) -> dict:
+        return await workflow.execute_activity(
+            build_activities.stop_bot_container,
+            spec,
+            start_to_close_timeout=timedelta(seconds=60),
+            schedule_to_close_timeout=timedelta(seconds=120),
+            retry_policy=STOP_RETRY,
         )
 
     async def _persist_checkpoint(

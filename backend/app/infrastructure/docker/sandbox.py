@@ -116,7 +116,9 @@ def _ensure_docker() -> None:
         )
 
 
-async def _docker(args: list[str], *, timeout_seconds: float, purpose: str) -> tuple[int, str]:
+async def _docker(
+    args: list[str], *, purpose: str, timeout_seconds: float = 30.0
+) -> tuple[int, str]:
     """Run the docker CLI under a hard timeout.
 
     `asyncio.wait_for` kills the process group on expiry, so a runaway build cannot outlive its
@@ -228,3 +230,133 @@ async def _image_metadata(tag: str) -> tuple[str, str, int]:
     digest = parts[0] if parts else ""
     size = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
     return digest, size
+
+
+# --- delivery containers ----------------------------------------------------
+#
+# A build produces an image; a *delivery container* is the thing that actually runs the bot. Two
+# lifecycles exist on purpose:
+#
+#   dev  — temporary, disposable.Started detached on the bridge network (the bot must reach its
+#          messenger and the platform API), stopped when a newer build replaces it or when its TTL
+#          expires. One dev container per bot, ever.
+#   prod — permanent. Restart-limited so a crash after a host reboot recovers on its own.
+#
+# The difference is one flag: `--rm` + a TTL stopper for dev, `--restart unless-stopped` for prod.
+# Both still cap memory/cpus/pids: an untrusted generated bot is still untrusted, even when it must
+# hold an outbound connection.
+#
+# The Docker socket is deliberately still never mounted into anything but the build worker (Rule
+# 32): whatever needs these API calls runs where the socket is, and the built container gets no
+# socket either.
+
+DEV_RUN_FLAGS: tuple[str, ...] = (
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges",
+    "--pids-limit=64",
+    "--memory=128m",
+    "--cpus=0.5",
+    "--tmpfs=/tmp:rw,noexec,nosuid,size=16m",
+    "--user=1000:1000",
+)
+
+
+def _label_flags(labels: dict[str, str]) -> list[str]:
+    return [f"--label={key}={value}" for key, value in sorted(labels.items())]
+
+
+def _env_flags(env: dict[str, str]) -> list[str]:
+    return [f"--env={key}={value}" for key, value in sorted(env.items())]
+
+
+async def run_bot_container(
+    image_tag: str,
+    *,
+    name: str,
+    env: dict[str, str],
+    labels: dict[str, str],
+    restart: bool = False,
+    timeout_seconds: float = 120.0,
+) -> str:
+    """Start the built image detached and return its container id.
+
+    `--add-host=host.docker.internal:host-gateway` is what lets a Linux container reach the host's
+    API without knowing the host's address: the generated bridge configures the platform API base
+    through that hostname.
+
+    Starting is idempotent by name: the previous container for a bot is removed first by the
+    caller (`stop_bot_containers`), and a name collision after a retried activity still fails the
+    activity rather than silently replacing a live bot.
+    """
+    flags = list(DEV_RUN_FLAGS)
+    if restart:
+        flags.append("--restart=unless-stopped")
+    else:
+        flags.append("--rm")
+    code, output = await _docker(
+        [
+            "run",
+            "--detach",
+            "--name",
+            name,
+            "--network=bridge",
+            "--add-host=host.docker.internal:host-gateway",
+            *flags,
+            *_label_flags(labels),
+            *_env_flags(env),
+            image_tag,
+        ],
+        timeout_seconds=timeout_seconds,
+        purpose="run bot",
+    )
+    container_id = output.strip().splitlines()[-1] if output.strip() else ""
+    if code != 0 or not container_id:
+        raise ToolFailure(
+            FailureReason.TOOL_UNAVAILABLE,
+            f"starting bot container {name!r} failed with exit code {code}",
+            details={"name": name, "output": output[-4000:]},
+        )
+    return container_id
+
+
+async def stop_bot_containers(labels: dict[str, str], *, timeout_seconds: float = 30.0) -> int:
+    """Force-remove running containers matching every label. Idempotent by design."""
+    pairs = []
+    for key, value in sorted(labels.items()):
+        pairs.extend(["--filter", f"label={key}={value}"])
+    code, output = await _docker(["ps", "-q", *pairs], purpose="list bots")
+    ids = [line for line in output.splitlines() if line.strip()]
+    if not ids or (code != 0):
+        return 0
+    code, _ = await _docker(
+        ["rm", "-f", *ids],
+        timeout_seconds=timeout_seconds,
+        purpose="stop bots",
+    )
+    if code != 0:
+        raise ToolFailure(
+            FailureReason.TOOL_UNAVAILABLE,
+            "stopping bot containers failed",
+            details={"ids": ids},
+        )
+    return len(ids)
+
+
+async def bot_container_status(labels: dict[str, str]) -> list[dict[str, str | None]]:
+    """Read back the delivery containers' status for one label key set.
+
+    `GET /bots/{id}/runtime` renders this; the list is ordered newest-first.
+    """
+    pairs: list[str] = []
+    for key, value in sorted(labels.items()):
+        pairs.extend(["--filter", f"label={key}={value}"])
+    _, output = await _docker(
+        ["ps", "-a", "--format", "{{.ID}}\\t{{.Names}}\\t{{.Status}}", *pairs],
+        purpose="status",
+    )
+    rows: list[dict[str, str | None]] = []
+    for line in output.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 3:
+            rows.append({"id": parts[0], "name": parts[1], "status": parts[2]})
+    return rows

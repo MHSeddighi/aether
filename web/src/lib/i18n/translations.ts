@@ -320,6 +320,15 @@ export interface Translations {
   artifactReady: string;
   artifactPublished: string;
   publish: string;
+  studioTabDelivery: string;
+  deliveryTitle: string;
+  platformLabel: string;
+  botTokenLabel: string;
+  deliveryHint: string;
+  rebuildAndRun: string;
+  phaseDevLabel: string;
+  phaseProdLabel: string;
+  tokenSaved: string;
   instructionsLabel: string;
   modelLabel: string;
   knowledgeLabel: string;
@@ -334,6 +343,8 @@ export interface Translations {
   variableHint: string;
   sourceCount: string;
   botMode: string;
+  botModeDesc: string;
+  toolsDesc: string;
   comingSoonModes: string;
   modeMenuTitle: string;
 
@@ -349,6 +360,13 @@ export interface Translations {
   newResponse: string;
   attachFilesLabel: string;
   removeAttachment: string;
+  attachBotTitle: string;
+  noBotsYet: string;
+  publishCallbackVerifying: string;
+  publishCallbackPaid: string;
+  publishCallbackFailed: string;
+  publishCallbackRedirecting: string;
+  publishCallbackMissing: string;
   suggestionSupport: string;
   suggestionSales: string;
   suggestionKnowledge: string;
@@ -374,6 +392,11 @@ export interface Translations {
   progressVariables: string;
   progressPreparing: string;
   progressTesting: string;
+  progressCodegen: string;
+  progressValidating: string;
+  progressImaging: string;
+  progressSandbox: string;
+  progressLaunching: string;
   progressReady: string;
   stepFailed: string;
   detailsLabel: string;
@@ -711,6 +734,15 @@ export const translations: Record<SupportedLocale, Translations> = {
     artifactReady: 'Ready',
     artifactPublished: 'Published',
     publish: 'Publish',
+    studioTabDelivery: 'Delivery',
+    deliveryTitle: 'Messenger delivery',
+    platformLabel: 'Platform',
+    botTokenLabel: 'Bot token',
+    deliveryHint: 'Rebuilding runs the bot as a temporary container (15 minutes in development). Publishing runs it permanently and requires the publish fee.',
+    rebuildAndRun: 'Build & run',
+    phaseDevLabel: 'Development',
+    phaseProdLabel: 'Production',
+    tokenSaved: 'Token saved',
     instructionsLabel: 'Instructions',
     modelLabel: 'Model',
     knowledgeLabel: 'Knowledge',
@@ -725,6 +757,8 @@ export const translations: Record<SupportedLocale, Translations> = {
     variableHint: 'Reference a variable from the instructions as {{name}}.',
     sourceCount: 'source',
     botMode: 'Bot',
+    botModeDesc: 'Describe an assistant — the builder designs it with you, then runs it.',
+    toolsDesc: 'Connect the bot to actions outside the conversation.',
     comingSoonModes: 'Coming soon',
     modeMenuTitle: 'Builder modes',
     youLabel: 'You',
@@ -738,6 +772,13 @@ export const translations: Record<SupportedLocale, Translations> = {
     newResponse: 'New response',
     attachFilesLabel: 'Attach files',
     removeAttachment: 'Remove',
+    attachBotTitle: 'Attach a bot',
+    noBotsYet: 'No bots yet',
+    publishCallbackVerifying: 'Verifying your payment…',
+    publishCallbackPaid: 'Payment confirmed — the bot can now be published.',
+    publishCallbackFailed: 'Payment could not be verified',
+    publishCallbackRedirecting: 'Returning you to the studio…',
+    publishCallbackMissing: 'The checkout record is missing from this link.',
     suggestionSupport: 'Customer support bot',
     suggestionSales: 'Sales assistant',
     suggestionKnowledge: 'Knowledge-based bot',
@@ -763,6 +804,11 @@ export const translations: Record<SupportedLocale, Translations> = {
     progressVariables: 'Setting up variables',
     progressPreparing: 'Preparing the bot',
     progressTesting: 'Testing the configuration',
+    progressCodegen: 'Writing the bot bridge',
+    progressValidating: 'Validating the build',
+    progressImaging: 'Compiling the image',
+    progressSandbox: 'Testing in the sandbox',
+    progressLaunching: 'Starting the bot',
     progressReady: 'Bot ready',
     stepFailed: "This step couldn't be completed",
     detailsLabel: 'Details',
@@ -1098,6 +1144,15 @@ export const translations: Record<SupportedLocale, Translations> = {
     artifactReady: '\u0622\u0645\u0627\u062f\u0647',
     artifactPublished: '\u0645\u0646\u062a\u0634\u0631 \u0634\u062f\u0647',
     publish: '\u0627\u0646\u062a\u0634\u0627\u0631',
+    studioTabDelivery: '\u0627\u062a\u0635\u0627\u0644 \u0648 \u0627\u0646\u062a\u0634\u0627\u0631',
+    deliveryTitle: '\u0627\u062a\u0635\u0627\u0644 \u0628\u0647 \u067e\u06cc\u0627\u0645\u200c\u0631\u0633\u0627\u0646',
+    platformLabel: '\u067e\u0644\u062a\u200c\u0641\u0631\u0645',
+    botTokenLabel: '\u062a\u0648\u06a9\u0646 \u0628\u0627\u062a',
+    deliveryHint: '\u0628\u0627\u0632\u0633\u0627\u0632\u06cc\u060c \u0628\u0627\u062a \u0631\u0627 \u0628\u0631\u0627\u06cc 15 \u062f\u0642\u06cc\u0642\u0647 \u062f\u0631 \u06cc\u06a9 \u0645\u062d\u0641\u0638\u0647 \u0645\u0648\u0642\u062a \u0627\u062c\u0631\u0627 \u0645\u06cc\u200c\u06a9\u0646\u062f. \u0645\u0646\u062a\u0634\u0631\u0633\u0627\u0632\u06cc\u060c \u0628\u0627\u062a \u0631\u0627 \u062f\u0626\u06cc\u0645\u06cc \u0627\u062c\u0631\u0627 \u0645\u06cc\u200c\u06a9\u0646\u062f \u0648 \u0646\u06cc\u0627\u0632\u0645\u0646\u062f \u067e\u0631\u062f\u0627\u062e\u062a \u0627\u0633\u062a.',
+    rebuildAndRun: '\u0633\u0627\u062e\u062a \u0648 \u0627\u062c\u0631\u0627',
+    phaseDevLabel: '\u062a\u0648\u0633\u0639\u0647',
+    phaseProdLabel: '\u062a\u0648\u0644\u06cc\u062f',
+    tokenSaved: '\u062a\u0648\u06a9\u0646 \u0630\u062e\u06cc\u0631\u0647 \u0634\u062f',
     instructionsLabel: '\u062f\u0633\u062a\u0648\u0631\u0627\u062a',
     modelLabel: '\u0645\u062f\u0644',
     knowledgeLabel: '\u062f\u0627\u0646\u0634',
@@ -1113,6 +1168,8 @@ export const translations: Record<SupportedLocale, Translations> = {
     sourceCount: '\u0645\u0646\u0628\u0639',
     botMode: '\u0628\u0627\u062a',
     comingSoonModes: '\u0628\u0647\u200c\u0632\u0648\u062f\u06cc',
+    botModeDesc: '\u0641\u0631\u06cc\u0627\u062f \u06cc\u06a9 \u062f\u0634\u06cc\u0627\u0631 \u0631\u0627 \u062a\u0648\u0635\u06cc\u0641 \u06a9\u0646\u06cc\u062f\u061b \u062c\u0648\u0627\u0628\u06af\u0648 \u0628\u0627 \u0634\u0645\u0627 \u0622\u0646 \u0631\u0627 \u0645\u06cc\u200c\u0633\u0627\u0632\u062f \u0648 \u0627\u062c\u0631\u0627 \u0645\u06cc\u200c\u06a9\u0646\u062f.',
+    toolsDesc: '\u0645\u062a\u0635\u0644 \u06a9\u0631\u062f\u0646 \u0628\u0627\u062a \u0628\u0647 \u0627\u0642\u062f\u0627\u0645\u200c\u0647\u0627\u06cc \u0628\u06cc\u0631\u0648\u0646 \u0627\u0632 \u06af\u0641\u062a\u06af\u0648.',
     modeMenuTitle: '\u062d\u0627\u0644\u062a\u200c\u0647\u0627\u06cc \u0633\u0627\u062e\u062a\u0646',
     youLabel: '\u0634\u0645\u0627',
     assistantLabel: '\u0628\u0627\u062a\u200c\u0633\u0627\u0632',
@@ -1125,6 +1182,13 @@ export const translations: Record<SupportedLocale, Translations> = {
     newResponse: '\u067e\u0627\u0633\u062e \u062c\u062f\u06cc\u062f',
     attachFilesLabel: '\u067e\u06cc\u0648\u0633\u062a \u0641\u0627\u06cc\u0644',
     removeAttachment: '\u062d\u0630\u0641',
+    attachBotTitle: '\u067e\u06cc\u0648\u0633\u062a\u0646 \u06cc\u06a9 \u0628\u0627\u062a',
+    noBotsYet: '\u0647\u0646\u0648\u0632 \u0628\u0627\u062a\u06cc \u0646\u06cc\u0633\u062a',
+    publishCallbackVerifying: '\u062f\u0631 \u062d\u0627\u0644 \u062a\u0623\u06cc\u06cc\u062f \u067e\u0631\u062f\u0627\u062e\u062a\u2026',
+    publishCallbackPaid: '\u067e\u0631\u062f\u0627\u062e\u062a \u062a\u0623\u06cc\u06cc\u062f \u0634\u062f \u2014 \u0622\u0645\u0627\u062f\u0647 \u0645\u0646\u062a\u0634\u0631 \u0633\u0627\u0632\u06cc \u0628\u0627\u062a.',
+    publishCallbackFailed: '\u067e\u0631\u062f\u0627\u062e\u062a \u062a\u0623\u06cc\u06cc\u062f \u0646\u0634\u062f',
+    publishCallbackRedirecting: '\u062f\u0631 \u062d\u0627\u0644 \u0628\u0627\u0632\u06af\u0634\u062a \u0628\u0647 \u0627\u0633\u062a\u0648\u062f\u06cc\u0648\u2026',
+    publishCallbackMissing: '\u0631\u06a9\u0648\u0631\u062f \u067e\u0631\u062f\u0627\u062e\u062a \u062f\u0631 \u0627\u06cc\u0646 \u0644\u06cc\u0646\u06a9 \u06cc\u0627\u0641\u062a \u0646\u0634\u062f.',
     suggestionSupport: '\u0631\u0628\u0627\u062a \u067e\u0634\u062a\u06cc\u0628\u0627\u0646\u06cc \u0645\u0634\u062a\u0631\u06cc',
     suggestionSales: '\u062f\u0633\u062a\u06cc\u0627\u0631 \u0641\u0631\u0648\u0634',
     suggestionKnowledge: '\u0631\u0628\u0627\u062a \u062f\u0627\u0646\u0634\u200c\u0645\u062d\u0648\u0631',
@@ -1148,6 +1212,11 @@ export const translations: Record<SupportedLocale, Translations> = {
     progressVariables: '\u062a\u0646\u0638\u06cc\u0645 \u0645\u062a\u063a\u06cc\u0631\u0647\u0627',
     progressPreparing: '\u0622\u0645\u0627\u062f\u0647\u200c\u0633\u0627\u0632\u06cc \u0628\u0627\u062a',
     progressTesting: '\u0622\u0632\u0645\u0627\u06cc\u0634 \u067e\u06cc\u06a9\u0631\u0628\u0646\u062f\u06cc',
+    progressCodegen: '\u0646\u0648\u0634\u062a\u0646 \u062f\u0631\u06af\u0627\u0647 \u0627\u062a\u0635\u0627\u0644 \u0628\u0627\u062a',
+    progressValidating: '\u0627\u0639\u062a\u0628\u0627\u0631\u200c\u0633\u0646\u062c\u06cc \u0633\u0627\u062e\u062a',
+    progressImaging: '\u0633\u0627\u062e\u062a\u0646 \u062a\u0635\u0648\u06cc\u0631 \u0628\u0627\u062a',
+    progressSandbox: '\u0627\u0632\u0645\u0627\u06cc\u0634 \u062f\u0631 \u0645\u062d\u0641\u0644 \u0627\u0646\u062f\u0627\u0632\u0647\u200c\u06af\u06cc\u0631\u06cc',
+    progressLaunching: '\u0631\u0627\u0647\u200c\u0627\u0646\u062f\u0627\u0632\u06cc \u0628\u0627\u062a',
     progressReady: '\u0628\u0627\u062a \u0622\u0645\u0627\u062f\u0647 \u0627\u0633\u062a',
     stepFailed: '\u0627\u06cc\u0646 \u0645\u0631\u062d\u0644\u0647 \u0627\u0646\u062c\u0627\u0645 \u0646\u0634\u062f',
     detailsLabel: '\u062c\u0632\u0626\u06cc\u0627\u062a',

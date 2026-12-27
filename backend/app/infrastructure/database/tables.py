@@ -91,6 +91,14 @@ class BotRow(Base, TimestampMixin):
     max_output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=2048)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    #: Delivery platform ('telegram' | 'bale') and its token. The token is a secret read back only
+    #: by the build pipeline; it is never serialised through `bot_to_dict`.
+    platform: Mapped[str | None] = mapped_column(String(16))
+    bot_token: Mapped[str | None] = mapped_column(Text)
+    #: `dev` while the workspace is still building it; `prod` once a publish payment settled and
+    #: the production build ran.
+    phase: Mapped[str] = mapped_column(String(16), nullable=False, default="dev")
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     #: Marks the single per-workspace bot that hosts a builder conversation before the bot it is
     #: building exists. Infrastructure bookkeeping, so it is deliberately absent from the `Bot`
     #: aggregate and never appears in `bot_to_dict`.
@@ -374,3 +382,30 @@ class BuildCheckpointRow(Base):
     output: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     error: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PaymentRow(Base):
+    """One Zarinpal order for publishing a bot (State 13: payments).
+
+    Lifecycle: `pending` (created with the checkout redirect) → `paid` (Zarinpal verified) or
+    `failed`. Publishing requires exactly one `paid` payment for the bot.
+    """
+
+    __tablename__ = "payments"
+    __table_args__ = (
+        Index("ix_payments_workspace_created", "workspace_id", "created_at"),
+        Index("ix_payments_authority", "authority"),
+    )
+
+    id: Mapped[str] = mapped_column(String(ID_LENGTH), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(
+        String(ID_LENGTH), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    bot_id: Mapped[str] = mapped_column(String(ID_LENGTH), nullable=False, index=True)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    authority: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    ref_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    failure: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

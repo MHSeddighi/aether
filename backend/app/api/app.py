@@ -18,11 +18,13 @@ from app.api.routes import (
     auth,
     bots,
     builds,
+    connector,
     conversations,
     events,
     health,
     knowledge,
     models,
+    payments,
     runs,
     tools,
 )
@@ -99,6 +101,18 @@ async def _temporal_ping(app: FastAPI) -> bool:
 
 def _register_routers(app: FastAPI, settings: Settings) -> None:
     """Every router the product exposes, mounted under the versioned prefix."""
-    for module in (auth, bots, builds, tools, knowledge, conversations, runs, events, models):
+    for module in (
+        auth,
+        bots,
+        builds,
+        tools,
+        knowledge,
+        conversations,
+        runs,
+        events,
+        models,
+        payments,
+        connector,
+    ):
         app.include_router(module.router, prefix=settings.api_prefix)
-    logger.info("routers registered", extra={"prefix": settings.api_prefix, "count": 9})
+    logger.info("routers registered", extra={"prefix": settings.api_prefix, "count": 11})

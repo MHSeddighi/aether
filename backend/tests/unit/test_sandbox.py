@@ -167,7 +167,7 @@ class TestCodeValidation:
         result = await self._validate(
             **{
                 "dockerfile": "FROM python:3.12-slim\nUSER 1000\n",
-                "entrypoint.py": "print('hi')\n",
+                "entrypoint.py": "def getUpdates(offset):\n    return []\nprint('hi')\n",
                 "requirements.txt": "httpx>=0.27\n",
             }
         )
@@ -202,7 +202,7 @@ class TestCodeValidation:
         result = await self._validate(
             **{
                 "dockerfile": "FROM python:3.12-slim\n",
-                "entrypoint.py": "print('hi')\n",
+                "entrypoint.py": "def getUpdates(offset):\n    return []\nprint('hi')\n",
                 "requirements.txt": "# runtime deps\nhttpx>=0.27\n\n",
             }
         )

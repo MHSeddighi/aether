@@ -193,7 +193,7 @@ class TestWorkerWiring:
         role = build_role(Settings(_env_file=None))
         assert role.task_queues == ["bot-builder-build"]
         assert BuildBotWorkflow in role.workflows
-        assert len(role.activities) == 7
+        assert len(role.activities) == 9
 
     def test_agent_role_also_serves_knowledge_indexing(self) -> None:
         """Knowledge indexing is a fast CPU-light operation, so it shares the agent queue."""

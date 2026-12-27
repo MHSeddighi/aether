@@ -26,6 +26,47 @@
     --md-sys-color-state-hover: rgba(15, 23, 42, 0.05);
     --md-sys-color-state-pressed: rgba(15, 23, 42, 0.1);
 
+    /* M3 Shape tokens */
+    --md-shape-corner-xs: 4px;
+    --md-shape-corner-sm: 8px;
+    --md-shape-corner-md: 12px;
+    --md-shape-corner-lg: 28px;
+    --md-shape-corner-xl: 36px;
+
+    /* M3 Elevation tokens */
+    --md-elevation-0: 0px 0px 0px 0px rgba(0, 0, 0, 0);
+    --md-elevation-1: 0px 1px 3px 1px rgba(0, 0, 0, 0.14), 0px 1px 2px -2px rgba(0, 0, 0, 0.12), 0px 2px 2px 0px rgba(0, 0, 0, 0.2);
+    --md-elevation-2: 0px 2px 4px -1px rgba(0, 0, 0, 0.14), 0px 4px 5px -2px rgba(0, 0, 0, 0.12), 0px 1px 5px 0px rgba(0, 0, 0, 0.2);
+    --md-elevation-3: 0px 3px 8px -2px rgba(0, 0, 0, 0.14), 0px 3px 6px -3px rgba(0, 0, 0, 0.12), 0px 1px 8px 0px rgba(0, 0, 0, 0.2);
+
+    /* M3 Scrim (for overlaying surfaces) */
+    --md-sys-color-scrim: rgba(0, 0, 0, 0.5);
+
+    /* M3 Motion */
+    --md-motion-duration-short: 150ms;
+    --md-motion-duration-medium: 300ms;
+    --md-motion-duration-long: 500ms;
+    --md-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+    --md-motion-easing-emphasis: cubic-bezier(0.3, 0, 0, 1);
+    --md-motion-easing-decelerate: cubic-bezier(0, 0, 0.2, 1);
+    --md-motion-easing-accelerate: cubic-bezier(0.2, 0, 1, 1);
+    --md-motion-easing-emphasized: cubic-bezier(0.3, 0, 0.8, 1);
+    --md-motion-easing-linear: linear;
+
+    /* M3 Typescale (sizes are theme-invariant; role M3 spec values) */
+    --md-sys-typescale-display-lg: 36px;
+    --md-sys-typescale-display-md: 28px;
+    --md-sys-typescale-display-sm: 24px;
+    --md-sys-typescale-headline-md: 28px;
+    --md-sys-typescale-title-lg: 22px;
+    --md-sys-typescale-title-md: 16px;
+    --md-sys-typescale-title-sm: 14px;
+    --md-sys-typescale-body-lg: 16px;
+    --md-sys-typescale-body-md: 14px;
+    --md-sys-typescale-body-sm: 12px;
+    --md-sys-typescale-label-md: 12px;
+    --md-sys-typescale-label-sm: 11px;
+
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   }
 
@@ -52,6 +93,33 @@
     --md-sys-color-on-error: #450a0a;
     --md-sys-color-state-hover: rgba(241, 245, 249, 0.06);
     --md-sys-color-state-pressed: rgba(241, 245, 249, 0.11);
+
+    /* M3 Shape tokens */
+    --md-shape-corner-xs: 4px;
+    --md-shape-corner-sm: 8px;
+    --md-shape-corner-md: 12px;
+    --md-shape-corner-lg: 28px;
+    --md-shape-corner-xl: 36px;
+
+    /* M3 Elevation tokens */
+    --md-elevation-0: 0px 0px 0px 0px rgba(0, 0, 0, 0);
+    --md-elevation-1: 0px 1px 3px 1px rgba(0, 0, 0, 0.14), 0px 1px 2px -2px rgba(0, 0, 0, 0.12), 0px 2px 2px 0px rgba(0, 0, 0, 0.2);
+    --md-elevation-2: 0px 2px 4px -1px rgba(0, 0, 0, 0.14), 0px 4px 5px -2px rgba(0, 0, 0, 0.12), 0px 1px 5px 0px rgba(0, 0, 0, 0.2);
+    --md-elevation-3: 0px 3px 8px -2px rgba(0, 0, 0, 0.14), 0px 3px 6px -3px rgba(0, 0, 0, 0.12), 0px 1px 8px 0px rgba(0, 0, 0, 0.2);
+
+    /* M3 Scrim (for overlaying surfaces) */
+    --md-sys-color-scrim: rgba(0, 0, 0, 0.5);
+
+    /* M3 Motion */
+    --md-motion-duration-short: 150ms;
+    --md-motion-duration-medium: 300ms;
+    --md-motion-duration-long: 500ms;
+    --md-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+    --md-motion-easing-emphasis: cubic-bezier(0.3, 0, 0, 1);
+    --md-motion-easing-decelerate: cubic-bezier(0, 0, 0.2, 1);
+    --md-motion-easing-accelerate: cubic-bezier(0.2, 0, 1, 1);
+    --md-motion-easing-emphasized: cubic-bezier(0.3, 0, 0.8, 1);
+    --md-motion-easing-linear: linear;
   }
 
   [dir="rtl"], [lang="fa"] {

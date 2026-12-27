@@ -174,6 +174,29 @@ class RunService:
         await self.get(workspace_id, run_id)  # ownership check before reading events
         return await self._runs.events(run_id, after_seq=after_seq)
 
+    # --- delivery connector (Telegram/Bale bridges) -----------------------
+
+    async def start_connector_run(self, workspace_id: str, bot_id: str, text: str) -> str:
+        """Queue a run started by a messenger user, through a bot connector token.
+
+        No conversation: each incoming message is one fresh run in the plain chat system context.
+        """
+        run = await self.start(workspace_id, StartRunCommand(bot_id=bot_id, input=self.assert_input(text)))
+        return run.run_id
+
+    async def get_connector_run(self, workspace_id: str, bot_id: str, run_id: str) -> dict:
+        """Poll a connector run. The bot id in the token scopes the read (Rule 42)."""
+        run = await self.get(workspace_id, run_id)
+        if run.bot_id != bot_id:
+            raise RunNotFound(run_id)
+        return {
+            "run_id": run.run_id,
+            "bot_id": run.bot_id,
+            "status": str(run.status),
+            "output": run.output,
+            "failure": run.failure.to_dict() if run.failure else None,
+        }
+
     # --- helpers ----------------------------------------------------------
 
     async def _runnable_version(self, workspace_id: str, bot_id: str) -> BotVersion:

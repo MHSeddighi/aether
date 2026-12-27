@@ -25,6 +25,8 @@ from app.activities.build import (
     persist_checkpoint,
     publish_artifact,
     sandbox_test,
+    start_bot_container,
+    stop_bot_container,
     validate_code,
 )
 from app.activities.container import (
@@ -75,6 +77,8 @@ BUILD_ACTIVITIES = [
     docker_build,
     sandbox_test,
     publish_artifact,
+    start_bot_container,
+    stop_bot_container,
     persist_checkpoint,
 ]
 

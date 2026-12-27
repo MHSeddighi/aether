@@ -76,6 +76,10 @@ class BotFields(Request):
     max_output_tokens: int | None = None
     status: BotStatus | None = None
     enabled: bool | None = None
+    #: The messenger this bot publishes to ('telegram' | 'bale'). `None` clears it.
+    platform: str | None = None
+    #: Secret token the platform issued for the bot. Write-only: responses never include it.
+    bot_token: str | None = Field(default=None, max_length=256)
 
     #: Never applied: the backend owns model identity and derives this label.
     IGNORED: ClassVar[tuple[str, ...]] = ("model",)
@@ -103,6 +107,7 @@ class BotFields(Request):
         """
         is_simple = self.bot_type is BotType.SIMPLE
         provider, model_id = self._resolved_model(settings)
+        platform = self._resolved_platform()
         return Bot(
             bot_id="",
             workspace_id=workspace_id,
@@ -130,7 +135,16 @@ class BotFields(Request):
             ),
             status=self.status or BotStatus.ACTIVE,
             enabled=True if self.enabled is None else self.enabled,
+            platform=platform,
+            bot_token=(self.bot_token or None) if platform else None,
         )
+
+    def _resolved_platform(self) -> str | None:
+        if self.platform in (None, ""):
+            return None
+        if str(self.platform) not in ("telegram", "bale"):
+            raise ValueError(f"unsupported platform {self.platform!r}")
+        return str(self.platform)
 
     def to_changes(self) -> dict[str, Any]:
         """Only the fields the caller actually sent, so a PATCH does not reset the others."""
@@ -283,6 +297,12 @@ class BuildRequest(Request):
     """What to build. Empty means "build the current version as-is"."""
 
     specification: str = Field(default="", max_length=8000)
+
+
+class PaymentCheckoutRequest(Request):
+    """The checkout target; the amount is server-side policy, not client input."""
+
+    bot_id: str
 
 
 class BuildStateResponse(Request):

@@ -92,6 +92,16 @@ class ScriptedBuild:
         self.calls.append("publish_artifact")
         return {"artifact_id": "art_1", "image_tag": "bot:build", "image_digest": "sha256:abc"}
 
+    async def start_bot_container(self, _payload: dict) -> dict:
+        self.calls.append("start_bot_container")
+        if self.fail_at == "run_container":
+            raise RuntimeError("container refused to start")
+        return {"container_id": "ctr_1", "container_name": "botbuilder-dev-bot_1", "phase": "dev"}
+
+    async def stop_bot_container(self, _spec: dict) -> dict:
+        self.calls.append("stop_bot_container")
+        return {"removed": 1}
+
     async def persist_checkpoint(self, payload: dict) -> dict:
         self.calls.append("persist_checkpoint")
         self.checkpoints.append(
@@ -136,6 +146,16 @@ async def stub_publish_artifact(payload: dict) -> dict:
     return await _script().publish_artifact(payload)
 
 
+@activity.defn(name="start_bot_container")
+async def stub_start_bot_container(payload: dict) -> dict:
+    return await _script().start_bot_container(payload)
+
+
+@activity.defn(name="stop_bot_container")
+async def stub_stop_bot_container(spec: dict) -> dict:
+    return await _script().stop_bot_container(spec)
+
+
 @activity.defn(name="persist_checkpoint")
 async def stub_persist_checkpoint(payload: dict) -> dict:
     return await _script().persist_checkpoint(payload)
@@ -148,6 +168,8 @@ STUB_ACTIVITIES = [
     stub_docker_build,
     stub_sandbox_test,
     stub_publish_artifact,
+    stub_start_bot_container,
+    stub_stop_bot_container,
     stub_persist_checkpoint,
 ]
 
@@ -215,6 +237,8 @@ class TestBuildWorkflow:
             "docker_build",
             "sandbox_test",
             "publish_artifact",
+            "start_bot_container",
+            "stop_bot_container",
         ]
 
     async def test_every_step_is_checkpointed_before_the_next(self, worker_env) -> None:
@@ -228,6 +252,8 @@ class TestBuildWorkflow:
             "docker_build",
             "sandbox_test",
             "publish",
+            "run_container",
+            "stop_container",
         ]
         assert all(c["status"] == "succeeded" for c in script.checkpoints)
 

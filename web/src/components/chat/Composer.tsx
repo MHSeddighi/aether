@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AttachmentPrimitive, ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react';
-import { Bot as BotGlyph, ChevronDown, Plus, Square, X } from 'lucide-react';
+import { Bot as BotGlyph, ChevronDown, Plus, Square, Wrench, X } from 'lucide-react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { Menu, MenuItem } from '../ui/Menu';
 
@@ -20,9 +20,13 @@ import { Menu, MenuItem } from '../ui/Menu';
 /**
  * What kind of thing to build.
  *
- * Compact, and inside the input. The future modes are listed but inert: a menu entry that says
- * "Coming soon" and does nothing is a promise, and designing builders the product does not have is
- * how interfaces end up full of half-features.
+ * Compact, and inside the input. The menu opens *above* the composer — it sits
+ * at the bottom of the screen, and a panel opening downward simply falls off the
+ * world. Each choice carries its description: the label says what it is, and the
+ * second line says what it means you are about to do. Future modes are listed
+ * but inert: a menu entry that says "Coming soon" and does nothing is a promise,
+ * and designing builders the product does not have is how interfaces end up full
+ * of half-features.
  */
 const ModeSelector: React.FC = () => {
   const { t, agentMode, setAgentMode } = useWorkspace();
@@ -37,11 +41,11 @@ const ModeSelector: React.FC = () => {
         aria-expanded={open}
         aria-haspopup="menu"
         data-testid="composer-mode"
-        className="flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[12px] font-medium text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-state-hover)] hover:text-[var(--md-sys-color-on-surface)]"
+        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3 text-[length:var(--md-sys-typescale-label-md)] font-medium text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-[var(--md-sys-color-state-hover)] hover:border-[var(--md-sys-color-outline)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)] focus-visible:ring-offset-2"
       >
         <BotGlyph size={14} />
         {t.botMode}
-        <ChevronDown size={12} />
+        <ChevronDown size={12} className="text-[var(--md-sys-color-on-surface-variant)]" />
       </button>
 
       <Menu
@@ -49,10 +53,12 @@ const ModeSelector: React.FC = () => {
         anchorRef={anchor}
         onClose={() => setOpen(false)}
         label={t.modeMenuTitle}
-        width={196}
+        width={280}
+        placement="above"
       >
         <MenuItem
           label={t.botMode}
+          description={t.botModeDesc}
           icon={<BotGlyph size={13} />}
           selected={agentMode === 'agent-bot'}
           onClick={() => {
@@ -63,7 +69,9 @@ const ModeSelector: React.FC = () => {
         />
         <MenuItem
           label={t.tools}
+          description={t.toolsDesc}
           disabled
+          icon={<Wrench size={13} />}
           supporting={t.comingSoon}
           onClick={() => setOpen(false)}
           testId="composer-mode-coming-soon"
@@ -73,19 +81,94 @@ const ModeSelector: React.FC = () => {
   );
 };
 
+/**
+ * Attaching an existing bot like a file.
+ *
+ * Continuing a bot's development happens in a chat, and the bot joins that chat the same way a
+ * document does: "+"-menu, pick it, a chip appears, the next turn targets it. The binding applies
+ * to the conversation, so the chip disappears once the turn consumed it.
+ */
+const BotAttachmentSelector: React.FC = () => {
+  const { t, attachBot, attachedBot, attachableBots } = useWorkspace();
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLDivElement>(null);
+  const attachedId: string | null = attachedBot?.id ?? null;
+
+  if (attachedBot) {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] px-2.5 py-1.5 text-[length:var(--md-sys-typescale-label-sm)] font-medium text-[var(--md-sys-color-on-primary-container)]"
+        data-testid="attached-bot-chip"
+      >
+        <BotGlyph size={12} />
+        <span className="max-w-[140px] truncate">{attachedBot.name}</span>
+        <button
+          type="button"
+          aria-label={t.removeAttachment}
+          onClick={() => attachBot(null)}
+          className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full hover:bg-[var(--md-sys-color-state-hover)]"
+        >
+          <X size={10} />
+        </button>
+      </span>
+    );
+  }
+
+  return (
+    <div className="relative shrink-0" ref={anchor}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={t.attachBotTitle}
+        data-testid="composer-attach-bot"
+        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[var(--md-sys-color-surface-container-high)] transition-colors duration-150 hover:bg-[var(--md-sys-color-state-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)] focus-visible:ring-offset-2"
+      >
+        <BotGlyph size={18} />
+      </button>
+      <Menu
+        open={open}
+        anchorRef={anchor}
+        onClose={() => setOpen(false)}
+        label={t.attachBotTitle}
+        width={280}
+        placement="above"
+      >
+        {attachableBots.filter((b) => b.id !== attachedId).length > 0 ? (
+          attachableBots.map((bot) => (
+            <MenuItem
+              key={bot.id}
+              label={bot.name}
+              description={bot.description}
+              icon={<BotGlyph size={13} />}
+              onClick={() => {
+                attachBot(bot);
+                setOpen(false);
+              }}
+              testId={`composer-attach-bot-${bot.id}`}
+            />
+          ))
+        ) : (
+          <MenuItem label={t.noBotsYet} description={t.comingSoon} disabled onClick={() => setOpen(false)} />
+        )}
+      </Menu>
+    </div>
+  );
+};
+
 /** A file the user added, as a chip with one way out. */
 const AttachmentChip: React.FC = () => {
   const { t } = useWorkspace();
-
   return (
     <AttachmentPrimitive.Root
-      className="inline-flex max-w-[16rem] items-center gap-1.5 rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] py-0.5 pe-0.5 ps-2 text-[11px] text-[var(--md-sys-color-on-surface)]"
+      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-2.5 py-1.5 text-[length:var(--md-sys-typescale-label-sm)] font-medium text-[var(--md-sys-color-on-surface)] shadow-xs transition-all duration-150 hover:bg-[var(--md-sys-color-state-hover)] hover:border-[var(--md-sys-color-outline)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)] focus-visible:ring-offset-2"
       data-testid="attachment-chip"
     >
       <AttachmentPrimitive.Name />
       <AttachmentPrimitive.Remove
         aria-label={t.removeAttachment}
-        className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-state-hover)]"
+        className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-state-hover)]"
       >
         <X size={11} />
       </AttachmentPrimitive.Remove>
@@ -113,13 +196,13 @@ export const Composer: React.FC = () => {
 
   return (
     <ComposerPrimitive.Root
-      className="rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] transition-colors focus-within:border-[var(--md-sys-color-outline)]"
+      className="relative rounded-[var(--md-shape-corner-xl)] border border-[var(--md-sys-color-outline)] bg-[var(--md-sys-color-surface-container-lowest)] shadow-md transition-colors focus-within:border-[var(--md-sys-color-outline)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)] focus-visible:ring-offset-2"
       data-testid="composer"
     >
       {/* Chips, not preview cards: an attachment is context for the turn, not the subject of it. */}
       {attachmentCount > 0 && (
         <div
-          className="flex flex-wrap gap-1.5 px-3 pt-2.5"
+          className="px-2.5 pt-2 flex flex-wrap gap-1.5"
           aria-label={t.attachFilesLabel}
           data-testid="composer-attachments"
         >
@@ -127,17 +210,24 @@ export const Composer: React.FC = () => {
         </div>
       )}
 
-      <div className="flex items-end gap-1 p-1.5">
+      {/*
+       * One rhythm for the whole row: a 36px tall field, 36px controls, and a
+       * 6px container inset — so the send button's breathing room is measured
+       * equal in all four directions, and every control sits on the same line.
+       */}
+      <div className="flex items-center gap-1 p-1.5">
         <ComposerPrimitive.AddAttachment
           multiple
           aria-label={t.attachFilesLabel}
           data-testid="composer-attach"
-          className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-state-hover)] hover:text-[var(--md-sys-color-on-surface)]"
+          className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--md-sys-color-surface-container-high)] transition-colors duration-150 hover:bg-[var(--md-sys-color-state-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)] focus-visible:ring-offset-2"
         >
           <Plus size={18} />
         </ComposerPrimitive.AddAttachment>
 
         <ModeSelector />
+
+        <BotAttachmentSelector />
 
         <ComposerPrimitive.Input
           rows={1}
@@ -151,14 +241,14 @@ export const Composer: React.FC = () => {
           // Bounded growth: past this the field scrolls internally rather than pushing the
           // conversation off screen.
           maxRows={8}
-          className="my-1.5 min-h-6 min-w-0 flex-1 resize-none bg-transparent px-1 py-1.5 text-[14px] leading-6 text-[var(--md-sys-color-on-surface)] outline-none placeholder:text-[var(--md-sys-color-on-surface-variant)]"
+          className="min-h-9 min-w-0 flex-1 resize-none bg-transparent py-2 text-[length:var(--md-sys-typescale-body-md)] leading-5 text-[var(--md-sys-color-on-surface)] focus-visible:outline-none focus-visible:ring-0 placeholder:text-[var(--md-sys-color-on-surface-variant)]"
         />
 
         {isRunning ? (
           <ComposerPrimitive.Cancel
             aria-label={t.stop}
             data-testid="composer-stop"
-            className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] transition-opacity hover:opacity-90"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] transition-colors duration-150 hover:bg-[var(--md-sys-color-state-hover)] disabled:pointer-events-none disabled:opacity-30"
           >
             <Square size={12} fill="currentColor" />
           </ComposerPrimitive.Cancel>
@@ -166,7 +256,7 @@ export const Composer: React.FC = () => {
           <ComposerPrimitive.Send
             aria-label={t.send}
             data-testid="composer-send"
-            className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-30"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-md transition-all duration-150 hover:opacity-90 disabled:pointer-events-none disabled:opacity-30"
           >
             <SendGlyph />
           </ComposerPrimitive.Send>

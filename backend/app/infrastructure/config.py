@@ -171,6 +171,28 @@ class Settings(BaseSettings):
     sandbox_pids_limit: int = 100
     sandbox_timeout_seconds: float = 30.0
 
+    # --- delivery containers (State 13) ---
+    #: What a generated bridge container uses to reach *this* API. `host.docker.internal` resolves
+    #: inside containers started by the build worker (we pass `--add-host … host-gateway`), so the
+    #: default is correct for the compose stack without per-deployment edits.
+    connector_api_base: str = "http://host.docker.internal:8000/api/v1"
+    #: A dev container is temporary: the durable build workflow sleeps this long after start, then
+    #: stops it. Rebuilding the bot stops the previous container immediately.
+    dev_container_ttl_seconds: int = Field(default=15 * 60, ge=60, le=86400)
+    #: How long a connector token issued to one bot container stays valid, so a rebuild refreshes
+    #: it together with the container it belongs to.
+    connector_token_ttl_seconds: int = Field(default=7 * 86400, ge=3600, le=86400 * 30)
+    #: A user-visible fee (Toman) for promoting a bot from development to production.
+    publish_price_toman: int = Field(default=100_000, ge=0)
+
+    # --- Zarinpal (State 13: payments) ---
+    #: Leave empty outside production; with it unset, checkout creation is refused with a
+    #: "gateway not configured" error rather than redirecting users nowhere.
+    zarinpal_merchant_id: str = ""
+    zarinpal_base_url: str = "https://sandbox.zarinpal.com"
+    #: Where Zarinpal sends the user back after checkout. The frontend route verifies on landing.
+    app_public_url: str = "http://localhost:3000"
+
     @field_validator("providers")
     @classmethod
     def _known_providers(cls, value: dict[str, ProviderConfig]) -> dict[str, ProviderConfig]:

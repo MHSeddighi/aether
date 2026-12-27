@@ -17,7 +17,7 @@ import { useWorkspace } from '../../context/WorkspaceContext';
  * animating text on top of it would misrepresent how fast the bot is actually answering.
  */
 
-const prose = 'text-[14px] leading-[1.7] text-[var(--md-sys-color-on-surface)]';
+const prose = 'text-[length:var(--md-sys-typescale-body-md)] leading-relaxed text-[var(--md-sys-color-on-surface)]';
 
 /** Inline code: quiet, but distinct from prose it sits inside. */
 const InlineCode: React.FC<ComponentPropsWithoutRef<'code'>> = ({ children, ...rest }) => (
@@ -97,10 +97,12 @@ const heading =
  */
 export const markdownComponents = {
   p: ({ children }: { children?: React.ReactNode }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
-  h1: ({ children }: { children?: React.ReactNode }) => <h1 className={`${heading} text-[19px]`}>{children}</h1>,
-  h2: ({ children }: { children?: React.ReactNode }) => <h2 className={`${heading} text-[17px]`}>{children}</h2>,
-  h3: ({ children }: { children?: React.ReactNode }) => <h3 className={`${heading} text-[15px]`}>{children}</h3>,
-  h4: ({ children }: { children?: React.ReactNode }) => <h4 className={`${heading} text-[14px]`}>{children}</h4>,
+  // Conversation headings live between 22px and 14px: hierarchy without the document look —
+  // a 36px H1 inside a chat turn reads as another app shouting.
+  h1: ({ children }: { children?: React.ReactNode }) => <h1 className={`${heading} text-[length:var(--md-sys-typescale-title-lg)]`}>{children}</h1>,
+  h2: ({ children }: { children?: React.ReactNode }) => <h2 className={`${heading} text-[length:var(--md-sys-typescale-title-md)]`}>{children}</h2>,
+  h3: ({ children }: { children?: React.ReactNode }) => <h3 className={`${heading} text-[length:var(--md-sys-typescale-title-sm)]`}>{children}</h3>,
+  h4: ({ children }: { children?: React.ReactNode }) => <h4 className={`${heading} text-[length:var(--md-sys-typescale-body-md)]`}>{children}</h4>,
   ul: ({ children }: { children?: React.ReactNode }) => (
     <ul className="my-2 list-disc space-y-1 ps-5 marker:text-[var(--md-sys-color-on-surface-variant)]">{children}</ul>
   ),
@@ -130,19 +132,19 @@ export const markdownComponents = {
   // Tables get a surface because they are read by scanning across, not by reading prose.
   table: ({ children }: { children?: React.ReactNode }) => (
     <div className="my-2.5 overflow-x-auto rounded-lg border border-[var(--md-sys-color-outline-variant)]">
-      <table className="w-full border-collapse text-[13px]">{children}</table>
+      <table className="w-full border-collapse text-[length:var(--md-sys-typescale-body-md)]">{children}</table>
     </div>
   ),
   thead: ({ children }: { children?: React.ReactNode }) => (
     <thead className="bg-[var(--md-sys-color-surface-container-low)]">{children}</thead>
   ),
   th: ({ children }: { children?: React.ReactNode }) => (
-    <th className="border-b border-[var(--md-sys-color-outline-variant)] px-2.5 py-1.5 text-start font-medium text-[var(--md-sys-color-on-surface)]">
+    <th className="border-b border-[var(--md-sys-color-outline-variant)] px-2.5 py-1.5 text-start font-medium text-[length:var(--md-sys-typescale-label-md)]">
       {children}
     </th>
   ),
   td: ({ children }: { children?: React.ReactNode }) => (
-    <td className="border-b border-[var(--md-sys-color-outline-variant)] px-2.5 py-1.5 align-top text-[var(--md-sys-color-on-surface)] last:border-b-0">
+    <td className="border-b border-[var(--md-sys-color-outline-variant)] px-2.5 py-1.5 align-top text-[length:var(--md-sys-typescale-body-sm)] last:border-b-0">
       {children}
     </td>
   ),

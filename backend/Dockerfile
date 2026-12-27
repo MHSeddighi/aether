@@ -1,5 +1,13 @@
 FROM python:3.12-slim AS base
 
+# The docker CLI ships in the image so the build worker (which shares the host's Docker socket) can
+# run `docker build`/`docker run` for bot images; the api/agent worker never needs it but the shared
+# image keeps one build (Rule 3). On Debian 13 the CLI lives in its own `docker-cli` package —
+# `docker.io` would also pull the daemon, which this client-only image does not want.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends docker-cli \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \

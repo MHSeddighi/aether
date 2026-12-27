@@ -15,31 +15,33 @@ const EmptyState: React.FC = () => {
   const suggestions = [t.suggestionSupport, t.suggestionSales, t.suggestionKnowledge, t.suggestionData];
 
   return (
-    <div className="flex min-h-[52vh] flex-col justify-center" data-testid="empty-state">
-      <h1 className="text-[22px] leading-8 font-semibold tracking-tight text-[var(--md-sys-color-on-surface)] sm:text-[26px]">
-        {t.whatDoYouWantToBuild}
-      </h1>
-      <p className="mt-1.5 max-w-[34rem] text-[14px] leading-6 text-[var(--md-sys-color-on-surface-variant)]">
-        {t.chatEmptyHint}
-      </p>
+    <div className="flex min-h-[52vh] flex-col justify-center px-4" data-testid="empty-state">
+      <div className="mx-auto w-full max-w-[46rem] space-y-4">
+        <h1 className="text-[length:var(--md-sys-typescale-display-lg)] font-semibold text-[var(--md-sys-color-on-surface)]">
+          {t.whatDoYouWantToBuild}
+        </h1>
 
-      <ul className="mt-5 flex flex-wrap gap-2">
-        {suggestions.map((suggestion) => (
-          <li key={suggestion}>
+        <p className="text-[length:var(--md-sys-typescale-body-md)] text-[var(--md-sys-color-on-surface-variant)]">
+          {t.chatEmptyHint}
+        </p>
+
+        <div className="mt-6 flex flex-wrap gap-2">
+          {suggestions.map((suggestion) => (
             <button
+              key={suggestion}
               type="button"
               onClick={() => {
                 setComposerSeed(suggestion);
                 document.querySelector<HTMLTextAreaElement>('[data-testid=composer-input]')?.focus();
               }}
               data-testid="suggestion"
-              className="cursor-pointer rounded-full border border-[var(--md-sys-color-outline-variant)] px-3 py-1.5 text-[13px] text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-[var(--md-sys-color-state-hover)]"
+              className="cursor-pointer rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 py-2 text-[length:var(--md-sys-typescale-label-md)] font-medium text-[var(--md-sys-color-on-surface)] shadow-xs transition-all duration-150 ease-in-out hover:bg-[var(--md-sys-color-state-hover)] hover:border-[var(--md-sys-color-outline)] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary)] focus-visible:ring-offset-2"
             >
               {suggestion}
             </button>
-          </li>
-        ))}
-      </ul>
+          ))}
+        </div>
+      </div>
     </div>
   );
 };
@@ -52,14 +54,12 @@ const EmptyState: React.FC = () => {
  * the preview appears only once there is a bot to preview, and collapses back into the thread.
  */
 export const Thread: React.FC = () => (
-  <ThreadPrimitive.Root className="flex h-full min-h-0 flex-1 flex-col">
-    <div className="relative min-h-0 flex-1">
+  <ThreadPrimitive.Root className="flex h-full min-h-0 flex-col bg-[var(--md-sys-color-surface)]">
+    <div className="relative min-h-0 flex-1 px-4 pb-6 sm:px-6 sm:pb-8">
       <ThreadPrimitive.Viewport
-        // Follow the tail, but only when the user is already there: dragging someone away from an
-        // earlier answer to chase an incoming token is the fastest way to make a chat feel hostile.
         autoScroll
         turnAnchor="bottom"
-        className="h-full overflow-y-auto px-4 sm:px-6"
+        className="h-full overflow-y-auto"
         data-testid="transcript"
       >
         <div className="mx-auto w-full max-w-[46rem] py-6 sm:py-8">
@@ -79,7 +79,7 @@ export const Thread: React.FC = () => (
       <JumpToLatest />
     </div>
 
-    <div className="shrink-0 px-4 pb-4 pt-1 sm:px-6">
+    <div className="shrink-0 bg-[var(--md-sys-color-surface)] pb-4 pt-2 sm:px-6">
       <div className="mx-auto max-w-[46rem]">
         <Composer />
       </div>
@@ -99,7 +99,7 @@ const JumpToLatest: React.FC = () => {
   if (isAtBottom) return null;
 
   return (
-    <div className="pointer-events-none sticky bottom-3 flex justify-center">
+    <div className="pointer-events-none sticky bottom-4 flex justify-center">
       <div className="pointer-events-auto">
         <ScrollToLatest />
       </div>
